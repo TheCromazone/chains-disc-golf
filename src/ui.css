@@ -545,6 +545,13 @@ body::before, body::after { content: ''; position: fixed; left: 0; right: 0; z-i
 body::before { top: 0; transform-origin: top; } body::after { bottom: 0; transform-origin: bottom; }
 body[data-phase='intro']::before, body[data-phase='intro']::after { transform: none; }
 body[data-phase='intro'] #holeTitle { opacity: 1; transform: none; transition-duration: .5s; }
+/* the flyover's landing: the title bows out over the held basket (main.js), then the held frame dissolves into the tee view */
+body[data-phase='intro'] #holeTitle.out { opacity: 0; transform: translateY(12px); transition-duration: .6s; }
+#veil { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; opacity: 0; }
+#veil.out { animation: veilOut .8s ease-in-out forwards; }
+@keyframes veilOut { from { opacity: 1; } to { opacity: 0; } }
+#veil.out ~ #pin, #veil.out ~ #landTag { animation: veilIn .8s ease-in both; }   /* the tee's tags rise with it, not over the held basket */
+@keyframes veilIn { from { opacity: 0; } }
 /* Target tag: the basket's distance on a hairline over the pin (the camera in main.js places it every frame, UI.setHud writes
    the metres). Dark glass like the HUD chips and a step under them in weight; it bows out inside the putting range. */
 #pin { position: fixed; left: 0; top: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; pointer-events: none; opacity: 0; font-family: var(--display); will-change: transform, opacity; }
@@ -631,12 +638,17 @@ body[data-phase='aim'] #hud:not(.spectating) #shotPlan:not(.off) { display: bloc
 
 /* Dark HUD glass: every plate gets a specular top rim and a shaded lower lip under a saturated blur, so they read as glass
    over the course instead of flat chips. Neutral shadows only. */
-#conditions, .equipment-summary > button, #btnMute, #btnUtilities, #pad .hint, #aimZone > span, #shotPlan, #waiting { box-shadow: inset 0 1px 0 #ffffff26, inset 0 -1px 0 #0000004d, 0 2px 8px #0006; backdrop-filter: blur(12px) saturate(1.5); -webkit-backdrop-filter: blur(12px) saturate(1.5); }
+/* r3 g20 hud verdicts (0/4 against the round before): on the darker, busier turf the near-black plates "blur into the scene,
+   reading as flat dark blobs rather than lifted glass". A smoky, lighter fill with a frosted sheen on its upper half, a crisp
+   light hairline (brighter along the top, where the light falls) and a soft two-step drop shadow lift each plate off any
+   ground; still neutral and well under the mint score plate. */
+#conditions, .equipment-summary > button, #btnMute, #btnUtilities, #pad .hint, #aimZone > span, #shotPlan, #waiting { background: linear-gradient(#ffffff21, #ffffff08 52%, #ffffff00), #1b252cb8; box-shadow: inset 0 1px 0 #ffffff2e, inset 0 -1px 0 #00000059, 0 1px 2px #00000080, 0 5px 16px #00000070; backdrop-filter: blur(14px) saturate(1.6); -webkit-backdrop-filter: blur(14px) saturate(1.6); }
+#conditions, .equipment-summary > button, #btnMute, #btnUtilities, #pad .hint, #aimZone > span { border: 1px solid #ffffff42; border-top-color: #ffffff70; }
 /* Two thumbs on a wide touch screen: the left ~40% drags the aim, the right ~60% (under the score strip) takes the swipe,
    with the power ring under the swipe hand. One finger still works: drag on the left, swipe on the right. */
 @media (pointer: coarse) and (min-aspect-ratio: 6/5) {
   #pad { left: 40%; top: calc(70px + var(--sat)); height: auto; padding-left: 12px; padding-right: 12px; }
-  #aimZone { top: auto; left: 16px; bottom: calc(76px + var(--sab)); }
+  #aimZone { top: auto; left: 12px; bottom: calc(76px + var(--sab)); }
   #pad { padding-bottom: calc(108px + var(--sab)); }
   /* DGM's ring is ~100 px on a phone on its side; ours was 60-76 with its % in the middle, under the swiping thumb. The ring
      grows, the % rides above it as a pill (the release grade takes its place from the release), and both stand at 53%, left of
@@ -650,7 +662,10 @@ body[data-phase='aim'] #hud:not(.spectating) #shotPlan:not(.off) { display: bloc
      chip and the ring: hung over the fairway it covered the basket's tray on every putt ("Swipe up ↑ to throw", "Wrong way") */
   #powerLabel, #releaseTag { left: calc(53% + 40px); }
   #releaseTag { transform: translate(-100%, 6px); } #releaseTag.show { transform: translate(-100%, 0); }
-  #pad .hint { position: absolute; right: calc(78.33% + 60px); bottom: calc(18px + var(--sab)); width: max-content; max-width: calc(88.33% - 192px); white-space: normal; text-wrap: balance; line-height: 1.2; border-radius: 15px; pointer-events: none; }   /* in the pad's terms (it starts at 40%): 10 px left of the ring and 10 px right of the throw chip (12 + 110 px), long lines wrap; left of the pad a touch on it still aims */
+  /* g20 hud verdicts ("the SWIPE RIGHT TO THROW pill covers the tee pad"): it hung from the ring's left edge, across the pad's
+     near corner. It now rides beside the throw chip, 8 px right of it, two balanced lines as tall as the chip, so the pad and
+     the ring stand clear; in the pad's terms (it starts at 40%, so 66.667% of its width is the 40%) */
+  #pad .hint { position: absolute; left: calc(130px - 66.667%); bottom: calc(12px + var(--sab)); width: max-content; max-width: 120px; padding: 4px 10px 4px 8px; white-space: normal; text-wrap: balance; line-height: 1.15; border-radius: 10px; pointer-events: none; }
   #releaseTag { bottom: calc(51px + var(--sab)); }   /* the grade drops into the ring's own place as it stands down: a slot higher, over a putt, it covered the basket's band as the disc flew in */
   #powerLabel { transform: translateX(-100%); padding: 3px 11px 2px; border: 1px solid #ffffff3d; border-radius: 999px; background: #0c11148f; font-size: 17px; text-shadow: none; -webkit-backdrop-filter: blur(8px) saturate(1.3); backdrop-filter: blur(8px) saturate(1.3); }
   body[data-phase='release'] #powerLabel { visibility: hidden; }
@@ -664,7 +679,7 @@ body[data-phase='aim'] #hud:not(.spectating) #shotPlan:not(.off) { display: bloc
   #conditions { left: 24px; top: calc(112px + var(--sat)); flex-direction: row; align-items: center; gap: 12px; }
   #shotPlan { top: calc(156px + var(--sat)); }
 }
-@media (pointer: coarse) and (min-aspect-ratio: 6/5) and (min-width: 900px) { #pad .hint { bottom: calc(26px + var(--sab)); max-width: calc(88.33% - 204px); } }   /* level with the chips, 24 px in and 20 px up there */
+@media (pointer: coarse) and (min-aspect-ratio: 6/5) and (min-width: 900px) { #pad .hint { left: calc(142px - 66.667%); bottom: calc(20px + var(--sab)); } #aimZone { left: 24px; } }   /* level with the chips, 24 px in and 20 px up there; the aim pill on their left edge */
 /* A phone on its side: the notch or Dynamic Island takes ~50 px of one long edge (viewport-fit=cover), where the score plate
    and the menu button used to sit. */
 @media (pointer: coarse) and (orientation: landscape) {
