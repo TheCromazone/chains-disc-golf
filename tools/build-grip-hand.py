@@ -32,7 +32,7 @@ TILT = .6; C = np.array([-.015, -.092, 0.])
 EO = np.array([math.cos(TILT), -math.sin(TILT), 0.])     # in the plate, from the disc centre out to the gripped rim
 NRM = np.array([math.sin(TILT), math.cos(TILT), 0.])     # the plate's top
 ZZ = np.array([0., 0., 1.])
-TEE_VIEW = np.array([.015, -.31, -.951])   # from the hand toward the phone tee camera (measured in game, round 19): the thumb side, a little below
+TEE_VIEW = np.array([.696, -.568, -.44])   # from the hand toward the phone tee camera (measured in game, round 19 c2, GRIP spin .9 and the leaned cock): the back of the hand, past the fingertips, 4 deg under the seated plate (main.js tips the drawn disc ~11 deg more toward the lens)
 D = C - (.105 - .003) * EO + np.array([0, 0, -.006]) - .012 * NRM   # seat, then sunk 1.2 cm (main.js GRIP_SINK)
 P = lambda u, h, z=0.: D + u * EO + h * NRM + z * ZZ
 # tools/build-disc.py: the top from the centre out over the wing, then under the rim
