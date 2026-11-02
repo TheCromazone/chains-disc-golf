@@ -77,8 +77,6 @@ export function createTemporal() {
         k*=smoothstep(.45,.8,min(dot(G(3.*t),x),dot(G(-3.*t),x))/m);
         vec3 bl=c+T(t)+T(-t)+.5*(T(2.*t)+T(-2.*t))+2.*(T(y)+T(-y))+T(2.*y)+T(-2.*y);
         o=mix(o,bl/10.,k); }
-      float ks=smoothstep(.2,.45,L(hi)-L(lo))*(1.-k);   // a hard step the contour ramp left alone: a leaf cluster against the sky, a tuft against soil
-      if(ks>0.) o=mix(o,.25*(T(vec2(-.5))+T(vec2(.5,-.5))+T(vec2(-.5,.5))+T(vec2(.5))),ks*.6);   // goes unsharpened, toward a 3x3 tent (four bilinear taps), one pixel softer (vs DGM crisp: "leaf cards with hard one-pixel cut-out edges, oversharpened")
       vec2 ma=M(vec2(-2.5)),mbb=M(vec2(2.5,-2.5)),mf=M(vec2(-2.5,2.5)),mg4=M(vec2(2.5));
       float a=ma.r,b=mbb.r,f=mf.r,g=mg4.r,mb=(a+b+f+g)*.25,ka=4.*mb*(1.-mb);   // 16 texels round the pixel: 1 on the outline, 0 three pixels out
       ka*=1.-.9*min(1.,(ma.g+mbb.g+mf.g+mg4.g)*.5);   // round his hands a tenth of the ramp: the full ~5 px one blurred the fist into a mitten (.5 kept a halo); MSAA still lands their edge over ~2 px
