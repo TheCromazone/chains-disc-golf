@@ -3,6 +3,11 @@ import { DISCS, THROWS } from './physics.js';
 import { icon } from './icons.js';
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
+// a phone on its side: the aim pill's line rides the swipe hint's plate as its first row (ui.css), one legend over the throw chip
+document.querySelector('#pad .hint')?.insertAdjacentHTML('afterbegin', `<span class="hint-aim">${icon('pan')}Drag to aim</span>`);
+// and the wind strip docks under the score plate there: the plate's box, measured whenever its size or the viewport changes
+const plate = document.getElementById('top'), dock = () => { const s = document.documentElement.style; s.setProperty('--plate-x', plate.offsetLeft + 'px'); s.setProperty('--plate-y', plate.offsetTop + plate.offsetHeight + 'px'); s.setProperty('--plate-w', plate.offsetWidth + 'px'); };
+if (plate) { new ResizeObserver(dock).observe(plate); addEventListener('resize', dock); }
 const pressed = (button, on) => { button.classList.toggle('on', on); button.setAttribute('aria-pressed', String(on)); };
 export const escapeText = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -77,7 +82,7 @@ export function setHint(throwType, sub) {
   const t = THROWS[throwType];
   const angles = { backhand: 0, backhand_io: 0, backhand_oi: 0, forehand: 180, forehand_io: 180, forehand_oi: 180, blade: 135, tomahawk: 90, scoober: -135, hammer: 45, putt: -90 };
   if (lastHintType !== throwType) { $('hintArrow').style.transform = `rotate(${angles[throwType]}deg)`; lastHintType = throwType; }
-  $('pad').classList.remove('bad'); const hint = `${t.hint[0].toUpperCase()}${t.hint.slice(1)} to throw`; if ($('hintText').textContent !== hint) $('hintText').textContent = hint;
+  $('pad').classList.remove('bad'); const hint = `${t.hint[0].toUpperCase()}${t.hint.slice(1).replace(/ [←→↑↓↖↗↘↙]/, '')} to throw`; if ($('hintText').textContent !== hint) $('hintText').textContent = hint;   // no arrow glyph: the mint arrow beside it already points the way
   if (sub !== undefined && $('hintSub').textContent !== sub) $('hintSub').textContent = sub;
 }
 // The verdict over the result: clapping hands for a good throw, a drooping "womp womp" for a bad one.
