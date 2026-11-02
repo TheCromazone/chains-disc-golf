@@ -418,7 +418,7 @@ function startHole() {
   UI.setControlsEnabled(false); UI.waiting(null); preview.visible = false;
   G.phase = 'intro'; G.introT = reducedMotion ? introDur(h) : 0; G.aim.pitch = 0; cam.mode = 'intro'; G.overview = false;
   // Broadcast-style title over the flyover (the HUD is hidden while data-phase is 'intro'; set it now so the HUD never flashes).
-  const title = $('holeTitle'); if (title) { title.firstElementChild.textContent = `Hole ${G.holeIdx + 1}`; title.querySelector('span').textContent = `Par ${h.par} · ${Math.round(h.len)} m`; }
+  const title = $('holeTitle'); if (title) { title.classList.remove('out'); title.firstElementChild.textContent = `Hole ${G.holeIdx + 1}`; title.querySelector('span').textContent = `Par ${h.par} · ${Math.round(h.len)} m`; }
   document.body.dataset.phase = 'intro';
 }
 function updateWindHud() {
@@ -703,7 +703,7 @@ function resolveThrow(pi, r, f = null) {
 // paces a room's turns. Taps on buttons and dialogs are theirs (the swipe pad is idle in both beats, and covers half the glass).
 function skipBeat(e) {
   if (G.mode === 'online' || e.target.closest?.('button,a,input,select,textarea,dialog,.overlay')) return;
-  if (G.phase === 'intro') G.introT = Math.max(G.introT, introDur(holes[G.holeIdx]));   // the white flash it skipped to is gone (a bare cut now): INTRO_FLASH threw here and "Tap to skip" did nothing
+  if (G.phase === 'intro') G.introT = Math.max(G.introT, introDur(holes[G.holeIdx]));   // straight to the dissolve (the old white flash's INTRO_FLASH threw here and "Tap to skip" did nothing)
   else if (G.phase === 'result' && G.skipResult && performance.now() - G.resultAt > 600) G.skipResult();
 }
 function endHole() {
@@ -1041,12 +1041,25 @@ const INTRO = { back: 20, side: 1.5, up: 7, ahead: 40, lift: 1.5 };   // far eno
 // glides down the fairway (w12 critics: "plunges into the woods at ground level with the heading wandering", "lands against
 // the side of a tree", "never lands on the basket") ~4 m over the turf, under the crowns, riding the ground's humps, the eyes
 // locked on the basket so the heading never swings, each key shifted off the line only where a crown blocks the leg in (and
-// then kept near the last key's shift), to a basket-centred view 6.5 m short of it, held a beat, then a clean cut to the tee.
+// then kept near the last key's shift), to a basket-centred view 6.5 m short of it, held, then a dissolve to the tee.
 // A hole with the event arch on its line flies straight through its opening at that height (r3 m-intro verdicts: climbing
 // 3.5 m over the beam and dropping back under the crowns read as "a cut or teleport" between a close-up of the banner and a
 // low hillside; the white flash over the cut left "a washed-out shot of the player", so the cut is now bare).
 // One centripetal Catmull-Rom in space walked by arc length on one Hermite in time whose start speed is the push-in's at 1.7 s.
-const INTRO_T1 = 1.7, INTRO_HOLD = 1.1, introSpan = h => Math.min(4.6, Math.max(3.8, h.len / 19)), introDur = h => INTRO_T1 + introSpan(h) + INTRO_HOLD;
+// The landing (r3 g20 m-intro verdicts, 0/4: "the last sample is a hard cut back to a close, cropped over-the-shoulder shot of
+// the athlete at the tee while the intro overlay is still up - no hold on the basket"): the basket holds 1.8 s, the title
+// bows out half a second into it so the shot settles clean, then the held frame dissolves (veil, ui.css) into the tee view.
+const INTRO_T1 = 1.7, INTRO_HOLD = 1.8, introSpan = h => Math.min(4.6, Math.max(3.8, h.len / 19)), introDur = h => INTRO_T1 + introSpan(h) + INTRO_HOLD;
+// the dissolve: the last flyover frame copied, in the task that drew it (a WebGL canvas is blank to drawImage once composited),
+// to a 2D canvas over the game that fades out while the tee view plays underneath; freed once it has gone
+const veil = Object.assign(document.createElement('canvas'), { id: 'veil' }); veil.setAttribute('aria-hidden', 'true'); canvas.after(veil);
+veil.addEventListener('animationend', () => { veil.width = veil.height = 0; veil.classList.remove('out'); });
+let handBack = false;
+function dissolve() {
+  if (reducedMotion) return;
+  veil.width = canvas.width; veil.height = canvas.height; veil.getContext('2d').drawImage(canvas, 0, 0);
+  veil.classList.remove('out'); void veil.offsetWidth; veil.classList.add('out');   // restart the fade
+}
 const intro = { key: '' };
 function wayAt(h, a) {   // the hole's own line (tee, dogleg, basket) a metres from the tee: [x, z, ux, uz]
   const w = h.way; let i = 0;
@@ -1407,7 +1420,9 @@ function frame(dt, rawDt, background) {
   if (!course) return;
   // the coach waits for the turn's toast: in pass & play its card covered most of "Ben's throw"
   coach.update(dt, { on: cam.mode === 'aim' && (G.phase === 'aim' || G.phase === 'windup') && !G.overview && playable() && !document.body.classList.contains('result-mode') && !$('toast').classList.contains('show'), throwType: G.throwType, windup: G.phase === 'windup' });
-  if (G.phase === 'intro') { G.introT += dt; if (G.introT > introDur(holes[G.holeIdx]) || G.inbox.length) { nextTurn(); cam.snap = true; } }   // the cut from the basket back to the tee
+  if (G.phase === 'intro') { G.introT += dt; const D = introDur(holes[G.holeIdx]);
+    $('holeTitle')?.classList.toggle('out', G.introT > D - INTRO_HOLD + .5);   // the title clears over the held basket
+    if (G.introT > D || G.inbox.length) { if (background || contextLost) { nextTurn(); cam.snap = true; } else handBack = true; } }   // to the tee after this frame is drawn (draw()'s caller: the dissolve copies it)
   if (G.inbox.length && (G.phase === 'aim' || G.phase === 'awaitThrow') && G.mode === 'online') applyRemoteThrow(G.inbox.shift());
   if (G.nextRequested && G.phase === 'holeEnd') { G.nextRequested = null; advanceHole(); }
   if (G.tween) { const tw = G.tween; tw.t += dt; const u = Math.min(1, tw.t / tw.dur); tw.fn(tw.raw ? u : u * u * (3 - 2 * u)); if (u >= 1) { G.tween = null; tw.done?.(); } }
@@ -1452,6 +1467,7 @@ function frame(dt, rawDt, background) {
   if(contactShadow.visible){const a=G.flight.pos,y=world.height(a[0],a[2]),h=Math.max(0,a[1]-y);contactShadow.position.set(a[0],y+.025,a[2]);contactShadow.scale.setScalar(.35+h*.07);contactShadow.material.opacity=Math.max(.05,.7-h*.06);}
   trail.update(camera, !!G.flight);
   draw();
+  if (handBack) { handBack = false; if (G.phase === 'intro') { dissolve(); nextTurn(); cam.snap = true; } }   // the held basket dissolves into the tee
 }
 // One frame to the screen (Desktop's post chain, else the canvas), through the temporal resolve while the camera holds still.
 // Not through the throw and the flight: the aim camera holds while the arm and the disc sweep across the turf, and the
