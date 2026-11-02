@@ -1344,7 +1344,7 @@ reflectedLight.indirectDiffuse *= mix( vec3( .9, .87, .8 ), vec3( 1. ), sunVis )
 	// Forward scatter on Lite's putt (FOG.beam, FOG.rays; zero elsewhere and on Full, whose effects.js shafts and bloom do this).
 	// r6 air c2 (haze 1/2 against DGM: 'a flat, even blue-white wash with no light direction or glow'; 'add a light-shaft or
 	// bloom glow through the canopy gaps'): the putt looks ~22° from the low sun, which stands just above the frame's top left,
-	// so the air past 8 m takes a screen of the warm glare in a ~20° cone round it (fogBeam: gain, cone exponent, density per m,
+	// so the air past 20 m (quadratic onset; g22: a linear one from 8 m laid the glare on the mid trunks) takes a screen of the warm glare in a ~20° cone round it (fogBeam: gain, cone exponent, density per m,
 	// glare level), and the cone is combed into soft rays fanning from the disc (an angle noise round the sun axis, fogRays: depth,
 	// two frequencies): the canopy gaps upper left glow gold in shafts while the stand away from the sun stays cool blue-grey.
 	if ( fogBeam.x > 0. && fogDist > 20. ) {
