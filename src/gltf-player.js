@@ -624,7 +624,7 @@ export function createGLTFCharacter(avatar) {
   }); }
   const remember = () => rigBones.forEach((b, i) => { shownQ[i].copy(b.quaternion); shownP[i].copy(b.position); });
   // the clips carry scale tracks too (all 1): every path through the mixer ends here, so the stretch is put back each time
-  // his head, with its bone (at the neck's base, so the neck grows longer with it; body-material.js uFit slims it): both g19
+  // his head, with its bone (at the neck's base, so the neck grows longer and thicker with it): both g19
   // critics read "a small head and thick neck" on a torso too broad for it. Hats and glasses ride the bone and grow with it
   const headScale = female ? 1 : HEAD;
   function settle() { if (legScale !== 1) joints.root.position.y = rootRestY + (joints.root.position.y - rootRestY) * legScale; joints.elR.scale.y = FORE_LEN; if (joints.elL) joints.elL.scale.y = FORE_LEN; joints.head?.scale.setScalar(headScale); group.updateMatrixWorld(true); }
