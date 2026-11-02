@@ -101,7 +101,7 @@ export function terrainSplat(material, geometry, { splat, turf, pads, pin = { va
   // The 8 m mottle and the 5.5 m turned clump tile are there for 0.5-8 m patches, but their texels (16 and 5 mm) fall to a pixel or
   // less from ~10 m out, so their top mips drew per-pixel noise over the whole mid lawn: two mips coarser (texels ~4 px) keeps the
   // patches without the speckle. The fine blade tiles keep every mip at the feet and lose one past ~10 m. Ground luma energy finer
-  // than 2 px halves on the phone tee and putt; 4-8 px detail keeps 95% of it.
+  // than 2 px halves on the phone tee and putt; both tiles weigh a little more there, so 4-8 px patch detail stays where it was.
   const tile = (name, s, b = '0.') => `gTile(${name},p,${s},${vec3s(TILE_MEAN[name.slice(1).toLowerCase()])},${b})`;
   material.onBeforeCompile = s => {
     for (const k in tiles) s.uniforms[k] = { value: tiles[k] };
@@ -116,8 +116,8 @@ export function terrainSplat(material, geometry, { splat, turf, pads, pin = { va
       }\n` + s.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(normal+(viewMatrix*vec4(gChipN.x,0.,gChipN.y,0.)).xyz*gChipN.z);').replace('#include <color_fragment>', `{ vec2 p=vGround; float br=gBreak(p),dry=gDry(vSplat.w,br);
         float fb=${lite ? 'smoothstep(6.,14.,length(vViewPosition))' : '0.'};   // the fine tiles' mip bias
         vec3 detail=mix(${tile('gRough', 1.7, 'fb')},${tile('gLawn', .9, 'fb')},vTurf.x);
-        detail*=mix(vec3(1.),gTile(gMottle,mat2(.6,.8,-.8,.6)*p,8.,${vec3s(TILE_MEAN.mottle)},${lite ? '2.' : '0.'}),.7);   // two orientations break the photo's diagonal mowing bands into patches
-        detail*=mix(1.,dot(gTile(gRough,mat2(-.28,.96,-.96,-.28)*p,5.5,${vec3s(TILE_MEAN.rough)},${lite ? '2.' : '0.'}),vec3(.33)),.45);   // clumps 0.5-2 m wide that still read at 20-80 m, where the fine tiles have gone to their mean (Mobile too: two fetches, mean 1; its mid lawn read "a smooth painted green", ground 1/4)
+        detail*=mix(vec3(1.),gTile(gMottle,mat2(.6,.8,-.8,.6)*p,8.,${vec3s(TILE_MEAN.mottle)},${lite ? '2.' : '0.'}),${lite ? '.85' : '.7'});   // two orientations break the photo's diagonal mowing bands into patches
+        detail*=mix(1.,dot(gTile(gRough,mat2(-.28,.96,-.96,-.28)*p,5.5,${vec3s(TILE_MEAN.rough)},${lite ? '2.' : '0.'}),vec3(.33)),${lite ? '.6' : '.45'});   // clumps 0.5-2 m wide that still read at 20-80 m, where the fine tiles have gone to their mean (Mobile too: two fetches, mean 1; its mid lawn read "a smooth painted green", ground 1/4)
         vec3 c=gTurf(p,vColor,vTurf.xy,dry)*mix(detail,vec3(dot(detail,vec3(.33))),dry*.4);
         vec2 fp=fwidth(p); float fw=max(fp.x,fp.y);   // metres per pixel along the view: the tee camera sees the slope at ~8 degrees, so ~.1 m at 20 m
         float lv=clamp(log2(fw*${lite ? '9.' : '14.'}/.3),0.,6.),l0=floor(lv),lt=lv-l0,s0=.3*exp2(l0);   // tufts stay ~14 px wide at every distance (7 at the critics' 640 px): a fine octave hands over to one twice as coarse instead of fading to a smooth mean, so the far hill keeps its clumps
