@@ -7,6 +7,10 @@ import { texture } from './assets.js';
 import { rimLight, jerseyStyle } from './materials.js';
 
 export const REGIONS = ['skin', 'jersey', 'shorts', 'hair', 'socks', 'shoes', 'iris'];
+// His shape (vertex shader, his scan only): x the chest and shoulders narrowed toward the spine (gltf-player.js moves the shoulder
+// joints in by the same share, so the arms come in with them), y a biceps swell over the upper arm's middle, z the forearm's
+// swell below the elbow, w at the wrist
+export const SHAPE = [.1, .07, .45, 0];
 const DETAIL = [.95, .9, .35, .7, .75, .55, .85];   // how much of the baked shading each region keeps (near-black shorts are mostly sensor noise)
 // her bake's jersey is a patchwork of small islands whose baked shading disagrees from one to the next (dark and pale patches across
 // the back at the phone tee): it keeps half of it, the procedural rumples below carry the cloth. Her hair region also caught
@@ -159,6 +163,7 @@ export function bodyMaterial(spec, avatar, lod, prefix = 'body_') {
   // the torso's fit (vertex shader): his scan only. The neck keeps its full girth (z 0): slimmed 15 % it read "a long skinny
   // bare neck, no collar, the head floats" (g20 round start, athlete 0/4)
   u.uFit = { value: new THREE.Vector4(hemY, chestY, 0, prefix === 'body_' ? 1 : 0) };
+  u.uShape = { value: new THREE.Vector4(...(prefix === 'body_' ? SHAPE : [0, 0, .3, .03])) }; u.uShY = { value: 1e3 };   // hers: the arms as they were
   // Her shirt's pattern and print are placed where the cloth is now, seen from her torso, not where it was in the bind pose
   // (vPatPos). Her scan weights 40-70 % of the cloth round the shoulder blade to the arm, and with the arm drawn across in the
   // stance that cloth folds over itself (6.6 % of her torso's area against his 3.4 %, 767 triangles): a sash or number carried
@@ -168,7 +173,7 @@ export function bodyMaterial(spec, avatar, lod, prefix = 'body_') {
   material.onBeforeCompile = s => {
     Object.assign(s.uniforms, u);
     // bind-pose normal and arm weight: which cloth faces sideways off the torso and which is the arm's underside
-    s.vertexShader = (pat === 'vPatPos' ? 'varying vec3 vPatPos;\n' : '') + 'uniform vec4 uArm, uTuckC, uShoulder, uFit; uniform vec2 uFore; uniform float uHeadBone; uniform sampler2D uTuck; varying vec3 vBindN; varying float vArmW, vElbow;\n' + s.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+    s.vertexShader = (pat === 'vPatPos' ? 'varying vec3 vPatPos;\n' : '') + 'uniform vec4 uArm, uTuckC, uShoulder, uFit, uShape; uniform vec2 uFore; uniform float uShY; uniform float uHeadBone; uniform sampler2D uTuck; varying vec3 vBindN; varying float vArmW, vElbow;\n' + s.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
       vBindN = objectNormal; vArmW = 0.; vElbow = 0.;
       #ifdef USE_SKINNING
         vec4 armW = vec4(dot(skinWeight, vec4(equal(skinIndex, uArm.xxxx))), dot(skinWeight, vec4(equal(skinIndex, uArm.yyyy))), dot(skinWeight, vec4(equal(skinIndex, uArm.zzzz))), dot(skinWeight, vec4(equal(skinIndex, uArm.wwww))));
@@ -191,9 +196,12 @@ export function bodyMaterial(spec, avatar, lod, prefix = 'body_') {
         // over it) by 13 %, the forearm by 30 % at the muscle below the elbow (22 % still read "thin" at the tee), easing to 3 % at
         // the wrist so the modelled grip hand (fitted to the measured wrist) still meets it. uShoulder: bind xz of the right and
         // left shoulders; uFore: elbow, wrist heights
+        // Round 20 (g21: "arms too thin and evenly tubular for the shoulders"): uShape.y adds a biceps swell over the upper arm's
+        // middle (none at the elbow or under the shoulder cap) and the forearm ramps from uShape.w at the wrist to uShape.z over
+        // its upper quarter (was 3 % to 30 % by halfway), so the arm narrows at the elbow and again into the wrist; uShY: shoulder height
         if (uFore.x > uFore.y) {
-          float ft = clamp((transformed.y - uFore.y) / (uFore.x - uFore.y), 0., 1.), right = step(armW.z + armW.w, armW.x + armW.y);
-          float g = .13 * (armW.x + armW.z) + mix(.03, .3, smoothstep(0., .55, ft)) * (armW.y + armW.w);
+          float ft = clamp((transformed.y - uFore.y) / (uFore.x - uFore.y), 0., 1.), ut = clamp((transformed.y - uFore.x) / (uShY - uFore.x), 0., 1.), right = step(armW.z + armW.w, armW.x + armW.y);
+          float g = (.13 + uShape.y * sin(3.14159 * smoothstep(.08, .8, ut))) * (armW.x + armW.z) + mix(uShape.w, uShape.z, smoothstep(0., .75, ft)) * (armW.y + armW.w);
           vec2 c = mix(uShoulder.zw, uShoulder.xy, right); transformed.xz = c + (transformed.xz - c) * (1. + g);
         }
         // g19 athlete, both critics: "a rigid, boxy torso too wide for its small head and thick neck", "fit the shirt closer to
@@ -206,6 +214,9 @@ export function bodyMaterial(spec, avatar, lod, prefix = 'body_') {
           float y = transformed.y, tw = 1. - smoothstep(.12, .45, vArmW);
           float wk = smoothstep(uFit.x - .14, uFit.x + .02, y) * (1. - smoothstep(uFit.x + .16, uFit.y + .02, y)) * tw;
           transformed.xz = vec2(0., .01) + (transformed.xz - vec2(0., .01)) * (1. - vec2(.15, .12) * wk);
+          // round 20 (g21: "the torso looks inflated and wide next to the head", "a boxy torso"): the chest and shoulders narrow
+          // by uShape.x across the body, rising over the 15 cm under the chest line, held over the shoulder tops and gone by the jaw
+          transformed.x *= 1. - uShape.x * smoothstep(uFit.y - .15, uFit.y, y) * (1. - smoothstep(uFit.y + .16, uFit.y + .24, y)) * tw;
           vec2 nd = transformed.xz - vec2(0., .017); float nk = smoothstep(uFit.y + .14, uFit.y + .19, y) * (1. - smoothstep(uFit.y + .27, uFit.y + .31, y)) * (1. - smoothstep(.075, .1, length(nd))) * tw;
           transformed.xz = vec2(0., .017) + nd * (1. - uFit.z * nk);
         }
@@ -383,5 +394,5 @@ export function bodyMaterial(spec, avatar, lod, prefix = 'body_') {
   setPalette(avatar);
   // tuck: a field from player-headwear.js (or null to let the hair stand); headBone: the head's skeleton index
   const tuck = (field, headBone) => { u.uTuck.value = field?.texture || null; u.uHeadBone.value = headBone; if (field) u.uTuckC.value.set(...field.centre, field.keep); else u.uTuckC.value.w = -1; };
-  return { material, setPalette, tuck, mask: u.uMask1.value, arms: ix => u.uArm.value.set(...ix), girth: (shR, shL, elbowY, wristY) => { u.uShoulder.value.set(shR.x, shR.z, shL.x, shL.z); u.uFore.value.set(elbowY, wristY); }, sleeve: y => { u.uSleeve.value = y; }, dispose: () => u.uPrint.value.dispose() };
+  return { material, setPalette, tuck, mask: u.uMask1.value, arms: ix => u.uArm.value.set(...ix), girth: (shR, shL, elbowY, wristY) => { u.uShoulder.value.set(shR.x, shR.z, shL.x, shL.z); u.uFore.value.set(elbowY, wristY); u.uShY.value = shR.y; }, sleeve: y => { u.uSleeve.value = y; }, dispose: () => u.uPrint.value.dispose() };
 }

@@ -8,7 +8,7 @@ import { rimLight } from './materials.js';
 import { repairPlayerSkinning } from './player-skinning.js';
 import { createPlayerHeadwear } from './player-headwear.js';
 import { createAthleteMotion } from './athlete-motion.js';
-import { bodyMaterial, skinDirect, skinShade, NOISE_GLSL, PORES_GLSL } from './body-material.js';
+import { bodyMaterial, skinDirect, skinShade, NOISE_GLSL, PORES_GLSL, SHAPE } from './body-material.js';
 import { JOINTS, RIGS, readyPose, heroPose, clapPose, dismayPose, mirrorPose, poseAt, keysFor, soleHeights, STANCE_FADE, stanceFade, STANCE_F } from './throw-poses.js';
 
 const HEIGHT = { short: .94, average: 1, tall: 1.06 };
@@ -178,7 +178,7 @@ const HOOK = [[.9, .5], [.79, 1.2], [.55, .7]];   // (joint, angle), distal firs
 // after main.js's tip): critics saw the underside, a pink stick, with the thumb hidden behind it. The hand and plate now lean
 // 12° toward that camera about seat normal x view (was [-1.375, -.567, -.169]; the forearm and spin untouched): the drawn disc
 // sits level in the world, 7° below the lens, its stamped top and the thumb on it in view
-const GRIP = { rim: -.092, flex: .5, tilt: .6, cock: [-1.532, -.416, -.288], spin: .9, wrist: [.12, -.12], press: .003, chroma: .52, tone: .86, taper: .16,
+const GRIP = { rim: -.092, flex: .5, tilt: .6, cock: [-1.532, -.416, -.288], spin: 2.5, wrist: [.12, -.12], press: .003, chroma: .52, tone: .86, taper: .16,
   fingers: [[[.002, -.098, -.029], [.041, .025, .019], [.0098, .009, .008, .0068], [62, 100, 66]], [[.002, -.100, -.009], [.045, .028, .02], [.0102, .0094, .0083, .007], [60, 102, 66]],
     [[.002, -.098, .01], [.042, .026, .02], [.0096, .0088, .0078, .0066], [62, 102, 66]], [[.001, -.091, .027], [.034, .02, .017], [.0084, .0077, .0068, .0058], [66, 104, 66]]],
   thumb: [[-.003, -.012, -.022], [-.007, -.03, -.033], [-.013, -.058, -.043], [-.035, .014, -.048], [-.06, .015, -.044]], thumbR: [.0125, .0118, .0105, .0095, .0082] };   // thumb y after the MCP is relative to the rim
@@ -349,7 +349,12 @@ function handMorphs(mesh, handOffset, lod) {
     // every critic saw "a mitten" with "no readable fingers on the rim"; rolled, it sees the back of the hand and four fingers
     // over the rim (tools/build-grip-hand.py --spins previews the measured view). Round 19 c2: at .52 the fingers still hung
     // below the plate's near end and the disc ran out of the hand's side ("the disc floating at the wrist instead of gripped");
-    // at .9 the rim runs on behind all four fingers, which cross it and curl under (1.25 ran the plate out both sides)
+    // at .9 the rim runs on behind all four fingers, which cross it and curl under (1.25 ran the plate out both sides).
+    // Round 20: at .9 the plate still ran from the hand back along the forearm, which points at the phone tee lens, so the lens
+    // saw four fingers hanging in front of a disc tucked under the arm ("a fist that does not touch the rim, the disc glued under
+    // the forearm"; DGM's camera sees that same grip side-on). At 2.5 the hand turns about the plate's normal until the plate
+    // reaches out past the fingertips, clear of the arm and the shirt, and the lens sees the rim's end between the thumb on top and
+    // the fingers curling under it (2.3: the fingers hang in front of the rim again; 2.65: the hand edge-on, the thumb hidden)
     const qg = qw.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...GRIP.cock, 'XYZ'))).multiply(new THREE.Quaternion().setFromAxisAngle(_v.set(Math.sin(GRIP.tilt), Math.cos(GRIP.tilt), 0), GRIP.spin));
     // tuck: the scanned hand folds into a small core inside the grip hand's palm
     const taper = v => { const s = taperAt(v.y); v.x = cx + (v.x - cx) * s; v.z = cz + (v.z - cz) * s; return v; };
@@ -635,7 +640,9 @@ export function createGLTFCharacter(avatar) {
   // The bone sits HEAD_DROP lower (every clip keys it at its bind offset): the grown neck's ~8 mm of extra length read "a long
   // bare neck, the head floats" (g20 round start)
   const headScale = female ? 1 : HEAD, headY = female || !joints.head ? null : joints.head.position.y - HEAD_DROP;   // hers keeps what the shared clips key
-  function settle() { if (legScale !== 1) joints.root.position.y = rootRestY + (joints.root.position.y - rootRestY) * legScale; joints.elR.scale.y = FORE_LEN; if (joints.elL) joints.elL.scale.y = FORE_LEN; joints.head?.scale.setScalar(headScale); if (headY !== null) joints.head.position.y = headY; group.updateMatrixWorld(true); }
+  // his shoulder joints sit SHAPE[0] closer to the spine, with the chest the body shader narrows by that share (round 20)
+  const shX = female ? null : ['shR', 'shL'].map(n => joints[n] && [joints[n], joints[n].position.x * (1 - SHAPE[0])]).filter(Boolean);
+  function settle() { if (legScale !== 1) joints.root.position.y = rootRestY + (joints.root.position.y - rootRestY) * legScale; joints.elR.scale.y = FORE_LEN; if (joints.elL) joints.elL.scale.y = FORE_LEN; joints.head?.scale.setScalar(headScale); if (headY !== null) joints.head.position.y = headY; if (shX) for (const [b, x] of shX) b.position.x = x; group.updateMatrixWorld(true); }
   function blendTo(pose, w, base = null) {   // slerp the bones toward a shared-contract pose: over the mixer output, or over the windup pose the clip was baked from
     // (the mixer skips bones whose value did not change, so a held windup phase is rebuilt from the shared keys instead of read back)
     for (const j of JOINTS) {
