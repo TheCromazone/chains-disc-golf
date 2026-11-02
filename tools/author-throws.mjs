@@ -262,8 +262,8 @@ const BH = [
   { t: .9, at: [-.12, -.03, -.34], pelvis: [-8, -28, 0], chest: [-12, -4, 0], head: [6, 22, 0],
     handR: [.45, -.09, -.33], elbowR: [.24, -.04, -.15], handL: [.04, -.44, -.12], elbowL: [-.07, -.26, 0],
     soleL: [-.38, 0, -.56], footL: -18, footR: 6 },
-  { t: 1, at: [-.14, -.025, -.37], pelvis: [-8, -36, 0], chest: [-10, -10, 0], head: [5, 30, 0],
-    handR: [.46, -.16, -.16], elbowR: [.24, -.07, -.09], handL: [.02, -.46, -.10], elbowL: [-.07, -.27, .01],
+  { t: 1, at: [-.14, -.025, -.37], pelvis: [-8, -32, 0], chest: [-10, -6, 0], head: [5, 26, 0],   // turned on to ~46 deg the arm went behind him from the side-on lens
+    handR: [.43, -.14, -.28], elbowR: [.23, -.06, -.13], handL: [.02, -.46, -.10], elbowL: [-.07, -.27, .01],
     soleL: [-.38, 0, -.56], footL: -22, footR: 0 },
 ];
 
