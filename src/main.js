@@ -1049,7 +1049,7 @@ const INTRO = { back: 20, side: 1.5, up: 7, ahead: 40, lift: 1.5 };   // far eno
 // The landing (r3 g20 m-intro verdicts, 0/4: "the last sample is a hard cut back to a close, cropped over-the-shoulder shot of
 // the athlete at the tee while the intro overlay is still up - no hold on the basket"): the basket holds 1.8 s, the title
 // bows out half a second into it so the shot settles clean, then the held frame dissolves (veil, ui.css) into the tee view.
-const INTRO_T1 = 1.7, INTRO_HOLD = 1.8, introSpan = h => Math.min(4.6, Math.max(3.8, h.len / 19)), introDur = h => INTRO_T1 + introSpan(h) + INTRO_HOLD;
+const INTRO_T1 = 1.7, INTRO_HOLD = 1.8, INTRO_DRIFT = .7, introSpan = h => Math.min(4.6, Math.max(3.8, h.len / 19)), introDur = h => INTRO_T1 + introSpan(h) + INTRO_HOLD;
 // the dissolve: the last flyover frame copied, in the task that drew it (a WebGL canvas is blank to drawImage once composited),
 // to a 2D canvas over the game that fades out while the tee view plays underneath; freed once it has gone
 const veil = Object.assign(document.createElement('canvas'), { id: 'veil' }); veil.setAttribute('aria-hidden', 'true'); canvas.after(veil);
@@ -1110,13 +1110,25 @@ function introPath(h, t, pos, look) {
       const x = h.basket[0] - ux * 6.5 + rb[0] * sg, z = h.basket[1] - uz * 6.5 + rb[1] * sg, y = Math.max(h.basketY + 1.9, world.height(x, z) + 1.7);
       const fr = clearFraction(world, B.x, B.y, B.z, x, y, z, .8) - Math.abs(sg) * .02; if (fr > best + .05) { best = fr; P4 = new THREE.Vector3(x, y, z); }
     }
-    K.push(P4);
+    // the landing drift (g21 m-intro verdicts: "frames 7 and 8 are nearly identical, so the hold on the basket eats part of the
+    // sample"): the glide reaches that view still moving and eases on, in and down, to a closer, lower hero shot of the basket that
+    // comes to rest as the hold ends; shortened where a crown or the turf would get in the way, no drift at all if every try does
+    const fw = [h.basket[0] - P4.x, h.basket[1] - P4.z], fl = Math.hypot(fw[0], fw[1]) || 1; let P5 = null;
+    for (const k of [1, .7, .4]) {
+      const x = P4.x + fw[0] / fl * 2.4 * k, z = P4.z + fw[1] / fl * 2.4 * k, y = Math.max(P4.y - .6 * k, world.height(x, z) + 1.2);
+      if (clearFraction(world, P4.x, P4.y, P4.z, x, y, z, .5, 0) > .99 && clearFraction(world, B.x, B.y, B.z, x, y, z, .8) > best - .03) { P5 = new THREE.Vector3(x, y, z); break; }
+    }
+    K.push(P4, P5 || P4.clone().add(new THREE.Vector3(fw[0] / fl * .02, 0, fw[1] / fl * .02)));
     intro.pos = new THREE.CatmullRomCurve3(K, false, 'centripetal'); intro.L1 = L1; intro.B = B;
+    intro.pos.arcLengthDivisions = 60 * (K.length - 1); const ls = intro.pos.getLengths(); intro.L4 = ls[60 * (K.length - 2)]; intro.L = ls[ls.length - 1];   // arc length to P4 (the glide) and on to P5 (the drift)
+    intro.v = (intro.L - intro.L4) / (INTRO_DRIFT * (1 - Math.exp(-INTRO_HOLD / INTRO_DRIFT)));   // the drift's opening speed, m/s: the glide arrives at it
     intro.look = h.way.length > 2 ? new THREE.CatmullRomCurve3([L1, ...Array.from({ length: n }, (_, i) => { const [x, z] = wayAt(h, Math.min(a2 + (aE - a2) * i / n + 25, Lw)); return new THREE.Vector3(x, world.height(x, z) + 1.5, z); }), B], false, 'centripetal') : null;   // a dogleg's eyes follow its bend (locked on the basket they would stare into the woods)
-    intro.m0 = Math.min(1.5, v1 * introSpan(h) / intro.pos.getLength()); intro.key = key;
+    intro.m0 = Math.min(1.5, v1 * introSpan(h) / intro.L4); intro.m1 = intro.v * introSpan(h) / intro.L4; intro.key = key;
   }
-  const s = Math.min(1, (t - INTRO_T1) / introSpan(h)), e = Math.min(1, (s * s * s - 2 * s * s + s) * intro.m0 + s * s * (3 - 2 * s));   // Hermite: leaves at the push-in's speed, settles to rest on the basket
-  intro.pos.getPointAt(e, pos); if (intro.look) intro.look.getPointAt(e, look); else look.lerpVectors(intro.L1, intro.B, THREE.MathUtils.smoothstep(e, 0, .3));   // the eyes slide down the line on to the basket and stay there
+  // Hermite: leaves at the push-in's speed and reaches the basket view at the drift's (m1 on an s^8 term, so the glide is as it was
+  // until its last stretch); the drift then decays to rest over the hold
+  const s = Math.min(1, (t - INTRO_T1) / introSpan(h)), e = Math.min(1, (s * s * s - 2 * s * s + s) * intro.m0 + s * s * (3 - 2 * s) + intro.m1 * s ** 8 * (s - 1)), tau = Math.max(0, t - INTRO_T1 - introSpan(h));
+  intro.pos.getPointAt(Math.min(1, (e * intro.L4 + intro.v * INTRO_DRIFT * (1 - Math.exp(-tau / INTRO_DRIFT))) / intro.L), pos); if (intro.look) intro.look.getPointAt(e, look); else look.lerpVectors(intro.L1, intro.B, THREE.MathUtils.smoothstep(e, 0, .3));   // the eyes slide down the line on to the basket and stay there
   return f0 + (aimFov - f0) * u;
 }
 // Disc flight camera (the critics: "it flies itself into the scenery instead of following the disc"; it used to trail a

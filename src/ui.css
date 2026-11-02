@@ -221,6 +221,7 @@ body.thrown #aimZone, #hud.equipment-open #aimZone, #hud.spectating #aimZone { o
 #hintArrow { display: inline-flex; width: 18px; height: 18px; flex: none; color: var(--mint); }
 #hintArrow .icon { width: 18px; height: 18px; stroke-width: 2.4; }
 #hintSub { display: none; }
+.hint-aim { display: none; }   /* the aim pill's line on the swipe hint (ui.js): a phone on its side only, below */
 body[data-phase='windup'] #hintText, #pad.bad #hintText { display: none; }
 body[data-phase='windup'] #hintSub, #pad.bad #hintSub { display: inline; }
 body.thrown #pad .hint, #pad.idle .hint { opacity: 0; }
@@ -403,10 +404,10 @@ ul.list li { display: flex; justify-content: space-between; margin-bottom: 6px; 
   #powerLabel { bottom: calc(44px + var(--sab)); font-size: 13px; }
   #pad { padding-bottom: calc(84px + var(--sab)); }
   #toast { top: 18%; }
-  /* pass & play's "Ben's throw" as a lower third over the aim pill, left-aligned like the hole's title: centred at 60 px it broke
+  /* pass & play's "Ben's throw" as a lower third over the aim legend, left-aligned like the hole's title: centred at 60 px it broke
      in two across the athlete, and one 40 px line at 41% still sat on the basket on 81 of 96 probed lies (a drive's far pin, a
      tap-in's chains, a 3 m putter's head). An aim spot that stands him left of centre (ui.js heroSide) puts it on the right. */
-  body[data-phase='aim'] #toast { top: auto; bottom: calc(114px + var(--sab)); left: 16px; max-width: 44%; text-align: left; transform: translateY(8px); transform-origin: 0 100%; }
+  body[data-phase='aim'] #toast { top: auto; bottom: calc(136px + var(--sab)); left: 16px; max-width: 44%; text-align: left; transform: translateY(8px); transform-origin: 0 100%; }
   body[data-phase='aim'] #toast.show { transform: rotate(-3deg); } body[data-phase='aim'] #toast b { font-size: 32px; }
   body[data-phase='aim'] #hud.hero-left #toast { left: auto; right: 16px; text-align: right; transform-origin: 100% 100%; }
   .overlay.hub { align-items: flex-start; justify-content: flex-start; padding-left: 12px; padding-top: calc(72px + var(--sat)); }
@@ -550,7 +551,7 @@ body[data-phase='intro'] #holeTitle.out { opacity: 0; transform: translateY(12px
 #veil { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; opacity: 0; }
 #veil.out { animation: veilOut .8s ease-in-out forwards; }
 @keyframes veilOut { from { opacity: 1; } to { opacity: 0; } }
-#veil.out ~ #pin, #veil.out ~ #landTag { animation: veilIn .8s ease-in both; }   /* the tee's tags rise with it, not over the held basket */
+#veil.out ~ #pin, #veil.out ~ #landTag, #veil.out ~ #hud { animation: veilIn .8s ease-in both; }   /* the tee's tags and plates rise with it, not over the held basket */
 @keyframes veilIn { from { opacity: 0; } }
 /* Target tag: the basket's distance on a hairline over the pin (the camera in main.js places it every frame, UI.setHud writes
    the metres). Dark glass like the HUD chips and a step under them in weight; it bows out inside the putting range. */
@@ -662,24 +663,30 @@ body[data-phase='aim'] #hud:not(.spectating) #shotPlan:not(.off) { display: bloc
      chip and the ring: hung over the fairway it covered the basket's tray on every putt ("Swipe up ↑ to throw", "Wrong way") */
   #powerLabel, #releaseTag { left: calc(53% + 40px); }
   #releaseTag { transform: translate(-100%, 6px); } #releaseTag.show { transform: translate(-100%, 0); }
-  /* g20 hud verdicts ("the SWIPE RIGHT TO THROW pill covers the tee pad"): it hung from the ring's left edge, across the pad's
-     near corner. It now rides beside the throw chip, 8 px right of it, two balanced lines as tall as the chip, so the pad and
-     the ring stand clear; in the pad's terms (it starts at 40%, so 66.667% of its width is the 40%) */
-  #pad .hint { position: absolute; left: calc(130px - 66.667%); bottom: calc(12px + var(--sab)); width: max-content; max-width: 120px; padding: 4px 10px 4px 8px; white-space: normal; text-wrap: balance; line-height: 1.15; border-radius: 10px; pointer-events: none; }
+  /* g21 hud verdicts ("the bottom-left stack of DRAG TO AIM, THROW BACKHAND and SWIPE RIGHT TO THROW looks like a busy mobile
+     tutorial"; beside the throw chip the swipe plate still reached the pad's gravel): one legend plate, the drag and the swipe on
+     two rows, stands where the aim pill stood, over the throw chip, so the foot of the frame holds the two equipment chips and
+     nothing over the pad; in the pad's terms (it starts at 40%, so 66.667% of its width is the 40%) */
+  #aimZone { display: none !important; }
+  #pad .hint { position: absolute; left: calc(12px - 66.667%); bottom: calc(76px + var(--sab)); display: grid; grid-template-columns: auto auto; align-items: center; gap: 4px 7px; width: max-content; max-width: none; padding: 6px 12px 5px 9px; font-size: 12px; line-height: 1.1; border-radius: 10px; pointer-events: none; }
+  .hint-aim { display: flex; grid-column: 1 / -1; align-items: center; gap: 7px; }
+  .hint-aim .icon { width: 18px; height: 18px; color: var(--mint); stroke-width: 2.4; }
   #releaseTag { bottom: calc(51px + var(--sab)); }   /* the grade drops into the ring's own place as it stands down: a slot higher, over a putt, it covered the basket's band as the disc flew in */
   #powerLabel { transform: translateX(-100%); padding: 3px 11px 2px; border: 1px solid #ffffff3d; border-radius: 999px; background: #0c11148f; font-size: 17px; text-shadow: none; -webkit-backdrop-filter: blur(8px) saturate(1.3); backdrop-filter: blur(8px) saturate(1.3); }
   body[data-phase='release'] #powerLabel { visibility: hidden; }
   /* the wind plate under the score plate: at the bottom right it sat on the athlete's hip, who stands in the right third over
-     the swipe pad (AIM.driveS), and the left column between the score and the aim pill is open sky and trees */
-  #conditions { right: auto; left: 12px; bottom: auto; top: calc(84px + var(--sat)); flex-direction: column; align-items: flex-start; gap: 3px; }
+     the swipe pad (AIM.driveS), and the left column between the score and the aim pill is open sky and trees. g21 hud verdicts
+     ("the wind chip and scorecard stack heavily in the top-left, which dilutes the hierarchy"): it is the plate's own bottom
+     strip now, docked flush under the throw strip at its width (ui.js measures the plate into --plate-*), dark like its hole tab */
+  #conditions { right: auto; bottom: auto; left: var(--plate-x, 12px); top: var(--plate-y, calc(84px + var(--sat))); width: var(--plate-w, auto); flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; padding: 5px 8px 4px; border: 0; border-radius: 0; background: #0c1114e6; box-shadow: 0 3px 8px #0005; backdrop-filter: none; -webkit-backdrop-filter: none; font-size: 12px; letter-spacing: .8px; line-height: 1; }
 }
-/* A taller landscape touch screen (tablet, foldable): the wide score plate (min-width 900px) ends ~104 px down, so 84 px put the
-   wind plate over its throw strip; it goes under the plate on one row, and the aim-time shot plan under that */
+/* A taller landscape touch screen (tablet, foldable): the wide score plate (min-width 900px) ends ~100 px down with the wind
+   strip under it; the aim-time shot plan under that */
 @media (pointer: coarse) and (min-aspect-ratio: 6/5) and (min-height: 521px) {
-  #conditions { left: 24px; top: calc(112px + var(--sat)); flex-direction: row; align-items: center; gap: 12px; }
   #shotPlan { top: calc(156px + var(--sat)); }
 }
-@media (pointer: coarse) and (min-aspect-ratio: 6/5) and (min-width: 900px) { #pad .hint { left: calc(142px - 66.667%); bottom: calc(20px + var(--sab)); } #aimZone { left: 24px; } }   /* level with the chips, 24 px in and 20 px up there; the aim pill on their left edge */
+@media (pointer: coarse) and (min-aspect-ratio: 6/5) and (min-width: 900px) { #pad .hint { left: calc(24px - 66.667%); } }   /* on the chips' left edge, 24 px in there */
+@media (pointer: coarse) and (min-aspect-ratio: 5/4) and (max-height: 520px) { #conditions { font-size: 11px; padding: 4px 8px 3px; } }   /* the plate's small throw strip there: one size with it */
 /* A phone on its side: the notch or Dynamic Island takes ~50 px of one long edge (viewport-fit=cover), where the score plate
    and the menu button used to sit. */
 @media (pointer: coarse) and (orientation: landscape) {
