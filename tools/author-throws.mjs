@@ -184,10 +184,17 @@ const BH = [
   // shorter with the elbow hinted down (~150 deg, soft, not locked) and the disc ~5 cm lower, toward the trailing hip; from the
   // full coil the hips open ~30 deg ahead of the chest (the chest holds ~205 deg world through the plant) while the elbow drops
   // under the shoulder and leads, the disc trailing up behind it, so strip frame 3 is a bent, loaded arm and frame 4 the pocket
-  { t: .30, pelvis: [-10, 106, -2], chest: [-22, 108, 4], head: [4, -86, 0],
+  // g22 c2 (m-throw: "the top-row reach-back looks contorted", "the head and torso twist the wrong way", "the arm goes out,
+  // back in to the chest and out again"): the chest was turned ~115 deg past the hips at the coil and ~126 at the pocket (a
+  // spine twists ~50), so the side-on lens saw his back with the head facing away at the reach-back (strip frames 2-3), then
+  // his chest at the pocket (frame 4): the torso flipped. Now the hips turn back further (~112) and the chest only ~55-75
+  // past them (~165 world at the coil, the near shoulder to the lens, eyes over it toward the target), the arm stays long
+  // through the hips' first turn (the run-up's .86-1 and .35 here) and the pull starts from the plant: frame 3 a long arm with
+  // the hips opening, frame 4 the elbow leading and the disc still trailing behind the shoulder, not tucked at the chest
+  { t: .30, pelvis: [-10, 112, -2], chest: [-22, 72, 4], head: [4, -80, 0],
     handR: [-.31, -.11, .50], elbowR: [-.15, -.10, .27], handL: [.18, -.30, -.32], elbowL: [-.05, -.24, -.16], untwistR: .1 },
-  { t: .35, at: [-.035, -.13, .12], pelvis: [-10, 70, -2], chest: [-22, 140, 4], head: [4, -90, 0],
-    handR: [-.17, -.15, .29], elbowR: [.02, -.20, .10], handL: [.17, -.30, -.29], elbowL: [-.05, -.24, -.15],
+  { t: .35, at: [-.035, -.13, .12], pelvis: [-10, 94, -2], chest: [-22, 68, 4], head: [4, -74, 0],
+    handR: [-.27, -.13, .44], elbowR: [-.10, -.14, .22], handL: [.17, -.30, -.29], elbowL: [-.05, -.24, -.15],
     soleR: [-.11, .035, -.39], footR: 86, untwistR: .1 },
   // g20 (side-on run-up camera; m-throw: "no change in hip rotation between frames", "hips and chest turn together"): in profile
   // the hip lead reads as the hips driving out over the plant while the trunk stays back, so from the plant the pelvis travels
@@ -204,14 +211,14 @@ const BH = [
   // leg posts up into a brace (8 cm further toward the target and 3 cm higher by the hit, a little more after it), so the
   // rear leg straightens behind with its heel up and the throw pivots over the plant instead of lunging; only the translation
   // changes (the hips', chest's and arm's angles are as they were, and the release key keeps its pinned arm and torso)
-  { t: .40, at: [-.03, -.12, -.01], pelvis: [-4, 42, -1], chest: [-17, 130, 2], head: [0, -102, 0],
-    handR: [-.02, -.10, .15], elbowR: [.06, -.03, -.26], handL: [.15, -.27, -.21], elbowL: [-.05, -.23, -.11],
+  { t: .40, at: [-.03, -.12, -.01], pelvis: [-4, 64, -1], chest: [-17, 82, 2], head: [0, -84, 0],
+    handR: [-.13, -.15, .30], elbowR: [.02, -.10, -.10], handL: [.15, -.27, -.21], elbowL: [-.05, -.23, -.11],
     soleR: [-.10, 0, -.42], footR: 80, soleL: [-.27, 0, .29], footL: 70, rollR: 8, untwistR: .03 },
-  { t: .45, at: [-.02, -.12, -.045], pelvis: [-4, 38, 0], chest: [-16, 126, 1], head: [0, -100, 0],
-    handR: [-.05, -.12, .145], elbowR: [.07, -.08, -.25], handL: [.15, -.25, -.19], elbowL: [-.04, -.22, -.10], rollR: 10, untwistR: 0 },
-  { t: .5, pelvis: [-5, 36, 0], chest: [-16, 114, 0], head: [0, -94, 0], handR: [-.11, -.12, .12], elbowR: [.06, -.085, -.25] },
-  { t: .53, pelvis: [-6, 35, 0], chest: [-16, 102, 0], head: [0, -88, 0], handR: [-.16, -.115, .07], elbowR: [.05, -.09, -.26], soleL: [-.27, 0, .28], footL: 60 },   // the rear heel turns in as the hips fire (a sole's y is its lowest point: the toe stays down)   // the disc swings in front of the sternum, not through the shoulder
-  { t: .565, at: [-.01, -.10, -.07], pelvis: [-8, 34, 0], chest: [-15, 84, -2], head: [0, -76, 0],
+  { t: .45, at: [-.02, -.12, -.045], pelvis: [-4, 50, 0], chest: [-16, 88, 1], head: [0, -84, 0],
+    handR: [-.08, -.14, .20], elbowR: [.06, -.09, -.22], handL: [.15, -.25, -.19], elbowL: [-.04, -.22, -.10], rollR: 10, untwistR: 0 },
+  { t: .5, pelvis: [-5, 41, 0], chest: [-16, 88, 0], head: [0, -84, 0], handR: [-.11, -.12, .12], elbowR: [.06, -.085, -.25] },
+  { t: .53, pelvis: [-6, 37, 0], chest: [-16, 82, 0], head: [0, -80, 0], handR: [-.16, -.115, .07], elbowR: [.05, -.09, -.26], soleL: [-.27, 0, .28], footL: 60 },   // the rear heel turns in as the hips fire (a sole's y is its lowest point: the toe stays down)   // the disc swings in front of the sternum, not through the shoulder
+  { t: .565, at: [-.01, -.10, -.07], pelvis: [-8, 34, 0], chest: [-15, 74, -2], head: [0, -72, 0],
     handR: [-.23, -.10, -.06], elbowR: [.06, -.09, -.26], handL: [.04, -.32, -.14], elbowL: [-.06, -.25, -.06], rollR: 20 },
   { t: .62, at: [0, -.085, -.09], pelvis: [-7, 30, 0], chest: [-14, 64, -6], head: [0, -60, 0],
     handR: [-.04, -.12, -.48], elbowR: [.04, -.08, -.22], handL: [-.02, -.36, -.08], elbowL: [-.07, -.25, .0], rollR: 30 },
@@ -232,27 +239,32 @@ const BH = [
   // so it sweeps round the body at shoulder height instead of folding in to the far shoulder
   // g20 c2: once the rear foot swings in beside the front one (.82-1) the pelvis stands 4-5.5 cm taller still: 8 cm down over
   // feet that close, both knees bowed out and strip frame 7 still read as a squat
-  { t: .7, at: [-.015, -.065, -.13], pelvis: [-8, 6, 0], chest: [-12, 34, -6], head: [0, -36, 0],
-    handR: [.08, -.04, -.54], elbowR: [.04, -.02, -.27], handL: [.06, -.34, -.14], elbowL: [-.08, -.24, -.02],
+  // g22 c2 (m-throw: "frames 7-8 the arm is held straight back at the post while the other hand rests on the hip", "the arm
+  // folds back behind the hip instead of carrying across the body"): from .82 the chest spun ~80 deg past the line and the hand
+  // swept on round to ~45 cm behind the shoulder, so the side-on lens saw his back and an arm pointing behind him. Now the chest
+  // turns ~40 past the line, the arm carries on at shoulder height out in front and to the throwing side (never behind the
+  // shoulder), the elbow softening as it slows, and the off arm hangs relaxed in front of the thigh instead of on the hip
+  { t: .7, at: [-.015, -.065, -.13], pelvis: [-8, 8, 0], chest: [-12, 30, -6], head: [0, -36, 0],
+    handR: [.10, -.05, -.54], elbowR: [.05, -.02, -.27], handL: [.03, -.40, -.17], elbowL: [-.07, -.25, -.04],
     soleL: [-.30, .04, .20], footL: 32, footR: 80 },
   // r9 athlete c2 (m-throw critics: "the arm snaps overhead at the end"; DGM's arm carries on round the front of the body at
   // shoulder height): after the hit the hand stays a few cm under the shoulder and nearly at full reach as the chest turns past
   // square, instead of rising 12-16 cm over it (seen from the run-up camera on his chest side, that read as the arm thrown over his head)
-  { t: .76, soleL: [-.33, .07, .04], footL: 20, handR: [.19, -.03, -.52], elbowR: [.10, -.02, -.26] },   // ...and only then lets go and swings round the posted front leg
+  { t: .76, soleL: [-.33, .07, .04], footL: 20, pelvis: [-8, -4, 0], chest: [-12, 18, -4], head: [2, -22, 0], handR: [.24, -.05, -.50], elbowR: [.12, -.02, -.25] },   // ...and only then lets go and swings round the posted front leg
   // g18 c2 (m-throw: "the arm ends stretched out behind him", "no wrap"): the hand swept on round to 26 cm behind the right
   // shoulder at full reach. Now the elbow folds once the arm is across the front (.8) and the hand wraps round to the far
   // shoulder, 12 cm outside and ~18 cm behind it (.9-1), the upper arm across the chest: the camera behind him sees the forearm
   // round his far shoulder (tucked just in front of it, the arm vanished behind his back)
-  { t: .82, at: [-.07, -.04, -.26], pelvis: [-9, -28, 0], chest: [-12, 0, -2], head: [4, 8, 0],
-    handR: [.48, -.03, -.30], elbowR: [.25, -.02, -.15], handL: [.10, -.32, -.16], elbowL: [-.08, -.24, -.02],
+  { t: .82, at: [-.07, -.04, -.26], pelvis: [-9, -16, 0], chest: [-12, 6, -2], head: [4, 4, 0],
+    handR: [.40, -.06, -.42], elbowR: [.21, -.03, -.20], handL: [.06, -.40, -.16], elbowL: [-.07, -.25, -.02],
     soleL: [-.38, .15, -.30], footL: 4, footR: 34 },
-  { t: .86, handR: [.36, -.03, .14], elbowR: [.22, -.02, .04] },
-  { t: .9, at: [-.13, -.03, -.36], pelvis: [-8, -46, 0], chest: [-12, -30, 0], head: [6, 26, 0],
-    handR: [.04, -.03, .46], elbowR: [.08, -.02, .24], handL: [.10, -.34, -.14], elbowL: [-.08, -.25, -.02],
-    soleL: [-.40, 0, -.62], footL: -24, footR: 4 },
-  { t: 1, at: [-.16, -.025, -.40], pelvis: [-8, -50, 0], chest: [-10, -32, 0], head: [5, 28, 0],
-    handR: [-.04, -.05, .44], elbowR: [.04, -.03, .24], handL: [.06, -.38, -.12], elbowL: [-.08, -.26, -.02],
-    soleL: [-.40, 0, -.62], footL: -28, footR: 0 },
+  { t: .86, handR: [.43, -.07, -.38], elbowR: [.23, -.03, -.18] },
+  { t: .9, at: [-.12, -.03, -.34], pelvis: [-8, -28, 0], chest: [-12, -4, 0], head: [6, 22, 0],
+    handR: [.45, -.09, -.33], elbowR: [.24, -.04, -.15], handL: [.04, -.44, -.12], elbowL: [-.07, -.26, 0],
+    soleL: [-.38, 0, -.56], footL: -18, footR: 6 },
+  { t: 1, at: [-.14, -.025, -.37], pelvis: [-8, -32, 0], chest: [-10, -6, 0], head: [5, 26, 0],   // turned on to ~46 deg the arm went behind him from the side-on lens
+    handR: [.43, -.14, -.28], elbowR: [.23, -.06, -.13], handL: [.02, -.46, -.10], elbowL: [-.07, -.27, .01],
+    soleL: [-.38, 0, -.56], footL: -22, footR: 0 },
 ];
 
 // ============ the x-step run-up (bots, remote players) ============
@@ -297,8 +309,8 @@ const XSTEP = merge([
   // toe, heel up, the "kick"), so strip frame 2 has both feet down in the X and only frame 3 a low reach to the plant
   { t: .30, at: [0, -.11, 1.12], pelvis: [-8, 38, 0], chest: [-20, 22, 0], head: [2, -44, 0],
     handR: [-.22, -.16, -.08], elbowR: [.04, -.22, .08] },
-  { t: .46, at: [.02, -.10, .80], pelvis: [-8, 70, -1], chest: [-20, 36, 2], head: [4, -62, 0],
-    handR: [-.16, -.10, .24], elbowR: [.02, -.17, .14], handL: [.16, -.30, -.30], untwistR: 0 },
+  { t: .46, at: [.02, -.10, .80], pelvis: [-8, 72, -1], chest: [-20, 34, 2], head: [4, -62, 0],
+    handR: [-.20, -.10, .32], elbowR: [0, -.15, .18], handL: [.16, -.30, -.30], untwistR: 0 },
   // r3 athlete c2 (both m-throw critics: "the reach-back is frozen: the disc holds one shoulder-height spot behind him for
   // four frames while only the legs step", "no coil before the throw"): the arm now travels, from the tuck at the chest
   // (.46) through half way back at the cross-step (.62) to a full, slightly low extension behind with the chest turned past
@@ -308,19 +320,22 @@ const XSTEP = merge([
   // saw pointing into its lens at half its length, low by the hip. It now leaves the chest from .46, is straight by .62 and holds
   // a full reach at shoulder height ~30 deg off the line behind the trailing side through the plant (reads at ~85% of its length).
   // Tried and dropped: bending the elbow to lead from the plant (.40) - from that camera it read as the disc held at the hip again.
-  { t: .62, at: [-.02, -.09, .56], pelvis: [-9, 90, -1], chest: [-22, 64, 3], head: [2, -80, 0], handR: [-.26, -.10, .46], elbowR: [-.09, -.12, .26], untwistR: .1 },
+  { t: .62, at: [-.02, -.09, .56], pelvis: [-9, 96, -1], chest: [-22, 50, 3], head: [2, -72, 0], handR: [-.29, -.10, .48], elbowR: [-.12, -.11, .27], untwistR: .1 },
   // g18 c2 (m-throw 0/2: "a rigid T-arm held for strip frames 2-4 while the legs x-step"): the full coil is one moment, at .73
   // (strip frame 2 at .79 is just past it), hips turned furthest back; from there the hips open and the elbow starts the pull into
   // the drive's .35 (frame 3) at up to 4 cm a frame
   // g18 final: the strip samples the x-step at .54/.71/.92 (drive.json events), so the coil peaks at .70 with the soft, lower
   // reach of the drive's .30, and from .86 the hips open while the chest holds and the elbow drops to lead
-  { t: .70, pelvis: [-9, 100, -1], chest: [-26, 106, 4], head: [3, -84, 0], handR: [-.31, -.11, .50], elbowR: [-.15, -.10, .27] },
+  // g22 c2: the coil is the hips' (108) with the chest ~58 past them (it was 106: "contorted"), and the arm holds its reach
+  // while the hips start to open (.86 to the drive's .35) so the pull is one move from the plant; the right foot lands 6 cm
+  // nearer and leaves later (.78), so strip frame 2 has both feet down in the X instead of a heel kicked up behind
+  { t: .70, pelvis: [-9, 108, -1], chest: [-26, 58, 4], head: [3, -74, 0], handR: [-.31, -.11, .51], elbowR: [-.15, -.10, .27] },
   { t: .72, at: [-.025, -.085, .42] },
   { t: .8, at: [-.03, -.10, .27] },
-  { t: .86, pelvis: [-9, 82, -1], chest: [-25, 126, 4], head: [3, -88, 0], handR: [-.23, -.135, .385], elbowR: [-.05, -.17, .20] },
+  { t: .86, pelvis: [-9, 104, -1], chest: [-25, 60, 4], head: [3, -74, 0], handR: [-.30, -.115, .48], elbowR: [-.14, -.11, .26] },
   { ...coil, t: 1 }, { ...stateAt(BH, PAST.t), t: PAST.at },
-], step('R', 0, [.12, 0, 1.52], .24, [.14, 0, .66], 22, 50), step('L', .28, [-.12, 0, 1.64], .56, [-.27, 0, .29], 22, 70, [.24, .68, .06]),
-  step('R', .74, [.14, 0, .66], 1, coil.soleR, 50, null, [.04, .18, .06], false));
+], step('R', 0, [.12, 0, 1.52], .26, [.14, 0, .60], 22, 50), step('L', .29, [-.12, 0, 1.64], .56, [-.27, 0, .29], 22, 70, [.24, .62, .06]),
+  step('R', .76, [.14, 0, .60], 1, coil.soleR, 50, null, [.04, .12, .06], false));
 
 // ============ the putt ============
 // A push putt from the staggered stance (throwing-side foot a half step ahead, square to the pin): the knees load with the
