@@ -551,7 +551,7 @@ body[data-phase='intro'] #holeTitle.out { opacity: 0; transform: translateY(12px
 #veil { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; opacity: 0; }
 #veil.out { animation: veilOut .8s ease-in-out forwards; }
 @keyframes veilOut { from { opacity: 1; } to { opacity: 0; } }
-#veil.out ~ #pin, #veil.out ~ #landTag { animation: veilIn .8s ease-in both; }   /* the tee's tags rise with it, not over the held basket */
+#veil.out ~ #pin, #veil.out ~ #landTag, #veil.out ~ #hud { animation: veilIn .8s ease-in both; }   /* the tee's tags and plates rise with it, not over the held basket */
 @keyframes veilIn { from { opacity: 0; } }
 /* Target tag: the basket's distance on a hairline over the pin (the camera in main.js places it every frame, UI.setHud writes
    the metres). Dark glass like the HUD chips and a step under them in weight; it bows out inside the putting range. */
