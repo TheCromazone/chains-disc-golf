@@ -685,6 +685,21 @@ body[data-phase='aim'] #hud:not(.spectating) #shotPlan:not(.off) { display: bloc
      ("the wind chip and scorecard stack heavily in the top-left, which dilutes the hierarchy"): it is the plate's own bottom
      strip now, docked flush under the throw strip at its width (ui.js measures the plate into --plate-*), dark like its hole tab */
   #conditions { right: auto; bottom: auto; left: var(--plate-x, 12px); top: var(--plate-y, calc(84px + var(--sat))); width: var(--plate-w, auto); flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 10px; padding: 5px 8px 4px; border: 0; border-radius: 0; background: #0c1114e6; box-shadow: 0 3px 8px #0005; backdrop-filter: none; -webkit-backdrop-filter: none; font-size: 12px; letter-spacing: .8px; line-height: 1; }
+  /* g22 trees and props verdicts against the round before ("the tall opaque scoreboard hides the left treeline and its silhouette";
+     hud: "a tall, heavy four-row block"): a 160 px plate, each row a notch shorter, and the wind strip a short foot tab that
+     mirrors the hole tab, the arrow and its speed, a peak and the elevation (the words stay for screen readers), so the canopy
+     and its trunks show past the plate's right and under it, and the arch's pillar stands clear of it */
+  #top { width: 160px; }
+  #holeInfo, #throwNo { padding: 4px 7px 3px; font-size: 11px; letter-spacing: .6px; }
+  #holeInfo { padding-right: 16px; }
+  #playerName { padding: 4px 8px 3px; font-size: 19px; }
+  #toPar { min-width: 36px; padding: 0 8px; font-size: 17px; }
+  #conditions { width: max-content; flex-wrap: nowrap; gap: 10px; padding: 4px 4px 3px 7px; box-shadow: none; filter: drop-shadow(0 3px 8px #0005); font-size: 0; letter-spacing: .5px; }
+  #conditions::after { content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: 10px; background: inherit; clip-path: polygon(0 0, 100% 0, 0 100%); }
+  #conditions b { margin-left: 4px; font-size: 11px; }
+  #wind, #elev { display: inline-flex; align-items: center; gap: 0; }   /* no gap: the hidden words are still flex items */
+  #windArrow .icon { width: 12px; height: 12px; }
+  #elev::before { content: ''; width: 12px; height: 8px; background: var(--mint); clip-path: polygon(0 100%, 38% 8%, 58% 52%, 74% 28%, 100% 100%); }
 }
 /* A taller landscape touch screen (tablet, foldable): the wide score plate (min-width 900px) ends ~100 px down with the wind
    strip under it; the aim-time shot plan under that */
@@ -694,16 +709,9 @@ body[data-phase='aim'] #hud:not(.spectating) #shotPlan:not(.off) { display: bloc
 @media (pointer: coarse) and (min-aspect-ratio: 6/5) and (min-width: 900px) {
   #pad .hint { left: calc(24px - 66.667%); }   /* on the chips' left edge, 24 px in there */
   #hud > #controls { bottom: calc(12px + var(--sab)); }   /* the phone's 12 px foot, not 20: with the legend 4 px over the throw chip the near fence post's foot stands clear above them */
-  /* g21 trees verdicts against the round before ("the wider black wind/elevation bar hides a strip of the left forest canopy and
-     trunks"): near the plate a phone shows (200 px, max-height 520 above), not the 260 px desktop one, so its four tiers end
-     short of the arch's pillar and the treeline shows down the left; the docked wind strip follows its width (ui.js) */
-  #top { width: 190px; }
-  #playerName { font-size: 21px; }
-  #toPar { font-size: 19px; min-width: 42px; }
-  #holeInfo, #throwNo, #conditions { font-size: 11px; }
-  #conditions { padding: 4px 7px 3px; letter-spacing: .5px; }   /* one line in 190 px */
+  /* the plate is the phone's compact one (above), not the 260 px desktop one: g21 trees verdicts against the round before ("the
+     wider black wind/elevation bar hides a strip of the left forest canopy and trunks") */
 }
-@media (pointer: coarse) and (min-aspect-ratio: 5/4) and (max-height: 520px) { #conditions { font-size: 11px; padding: 4px 8px 3px; } }   /* the plate's small throw strip there: one size with it */
 /* A phone on its side: the notch or Dynamic Island takes ~50 px of one long edge (viewport-fit=cover), where the score plate
    and the menu button used to sit. */
 @media (pointer: coarse) and (orientation: landscape) {
