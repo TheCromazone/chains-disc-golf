@@ -669,13 +669,13 @@ body[data-phase='aim'] #hud:not(.spectating) #shotPlan:not(.off) { display: bloc
      two rows, stands where the aim pill stood, over the throw chip, so the foot of the frame holds the two equipment chips and
      nothing over the pad; in the pad's terms (it starts at 40%, so 66.667% of its width is the 40%) */
   /* g21 trees and props verdicts against the round before ("the two-row instruction panel hides the base of the nearest
-     rope-fence post"): the drag and the swipe share one line, 8 px over the throw chip, so the plate is half as tall and the
+     rope-fence post"): the drag and the swipe share one 22 px line, 4 px over the throw chip, so the plate is under half as tall and the
      posts stand on the grass above it; a long throw's words (inside-out) wrap to a second row, never onto the pad's gravel */
   #aimZone { display: none !important; }
-  #pad .hint { position: absolute; left: calc(12px - 66.667%); bottom: calc(60px + var(--sab)); display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; width: max-content; max-width: 236px; padding: 5px 10px 4px 8px; font-size: 11px; letter-spacing: .4px; line-height: 1.1; border-radius: 9px; pointer-events: none; }
+  #pad .hint { position: absolute; left: calc(12px - 66.667%); bottom: calc(56px + var(--sab)); display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; width: max-content; max-width: 236px; padding: 3px 10px 2px 8px; font-size: 11px; letter-spacing: .4px; line-height: 1.1; border-radius: 9px; pointer-events: none; }
   .hint-aim, .hint-swipe { display: flex; align-items: center; gap: 5px; }
-  .hint-aim .icon { width: 16px; height: 16px; color: var(--mint); stroke-width: 2.4; }
-  #hintArrow, #hintArrow .icon { width: 16px; height: 16px; }
+  .hint-aim .icon { width: 15px; height: 15px; color: var(--mint); stroke-width: 2.4; }
+  #hintArrow, #hintArrow .icon { width: 15px; height: 15px; }
   body[data-phase='windup'] .hint-aim, #pad.bad .hint-aim { display: none; }   /* mid-swipe the line is the swipe's own call */
   #releaseTag { bottom: calc(51px + var(--sab)); }   /* the grade drops into the ring's own place as it stands down: a slot higher, over a putt, it covered the basket's band as the disc flew in */
   #powerLabel { transform: translateX(-100%); padding: 3px 11px 2px; border: 1px solid #ffffff3d; border-radius: 999px; background: #0c11148f; font-size: 17px; text-shadow: none; -webkit-backdrop-filter: blur(8px) saturate(1.3); backdrop-filter: blur(8px) saturate(1.3); }
@@ -692,15 +692,16 @@ body[data-phase='aim'] #hud:not(.spectating) #shotPlan:not(.off) { display: bloc
   #shotPlan { top: calc(156px + var(--sat)); }
 }
 @media (pointer: coarse) and (min-aspect-ratio: 6/5) and (min-width: 900px) {
-  #pad .hint { left: calc(24px - 66.667%); bottom: calc(68px + var(--sab)); }   /* on the chips' left edge, 24 px in and 8 px over them there */
+  #pad .hint { left: calc(24px - 66.667%); }   /* on the chips' left edge, 24 px in there */
+  #hud > #controls { bottom: calc(12px + var(--sab)); }   /* the phone's 12 px foot, not 20: with the legend 4 px over the throw chip the near fence post's foot stands clear above them */
   /* g21 trees verdicts against the round before ("the wider black wind/elevation bar hides a strip of the left forest canopy and
-     trunks"): the plate a phone shows (200 px, max-height 520 above) instead of the 260 px desktop one, so its four tiers end
+     trunks"): near the plate a phone shows (200 px, max-height 520 above), not the 260 px desktop one, so its four tiers end
      short of the arch's pillar and the treeline shows down the left; the docked wind strip follows its width (ui.js) */
-  #top { width: 200px; }
+  #top { width: 190px; }
   #playerName { font-size: 21px; }
   #toPar { font-size: 19px; min-width: 42px; }
   #holeInfo, #throwNo, #conditions { font-size: 11px; }
-  #conditions { padding: 4px 8px 3px; }
+  #conditions { padding: 4px 7px 3px; letter-spacing: .5px; }   /* one line in 190 px */
 }
 @media (pointer: coarse) and (min-aspect-ratio: 5/4) and (max-height: 520px) { #conditions { font-size: 11px; padding: 4px 8px 3px; } }   /* the plate's small throw strip there: one size with it */
 /* A phone on its side: the notch or Dynamic Island takes ~50 px of one long edge (viewport-fit=cover), where the score plate
