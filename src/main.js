@@ -601,7 +601,7 @@ function launchNow() {
   G.flight.lock = params.throwType === 'putt' && staysInFrame(sim.traj);   // a putt holds its aim frame into the chains, unless it leaves that frame
   trail.start(discById(params.discId)?.color || "#ffffff", G.flight.lock ? basketPos() : null);   // a putt in its locked frame: a faint wisp (flight-trail.js)
   G.phase = 'flight'; cam.mode = 'flight'; sfx.whoosh(params.power);
-  if (p.runUp) { cam.mode = 'aim'; G.flight.camAt = .3; }   // a watched run-up keeps its side-on camera through the wrap (Gemini: "the cut at release wipes it out"), then cuts to the chase (.3 flight s = .4 s at CHASE.rate)
+  if (p.runUp) { cam.mode = 'aim'; G.flight.camAt = CHASE.at; }   // a watched run-up keeps its side-on camera through the wrap (Gemini: "the cut at release wipes it out") and the follow-through, then glides to the chase (flightCam)
   UI.setHud({ throwNo: `Throw ${p.strokes + 1}` });
 }
 // The putt's locked broadcast frame holds only while the disc stays inside it; a putt thrown long (a missed lag, a putt chosen
@@ -618,7 +618,7 @@ function updateFlight(dt) {
   dt*=f.playbackRate; f.t += dt;
   const fi = f.t * 60, i = Math.min(Math.floor(fi), n - 1), a = f.traj[i], b = f.traj[Math.min(i + 1, n - 1)], u = Math.min(1, fi - i);
   const pos = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
-  if (f.camAt != null && f.t >= f.camAt) { f.camAt = null; if (cam.mode === 'aim') { cam.mode = 'flight'; f.cut = true; } }   // flightCam cuts straight to the running chase
+  if (f.camAt != null && f.t >= f.camAt) { f.camAt = null; if (cam.mode === 'aim') { cam.mode = 'flight'; f.cut = true; f.glide = { t0: f.t, P: cam.pos.clone(), L: cam.look.clone(), F: cam.fov, S: cam.shift }; } }   // the chase starts running where it would be; flightCam glides the lens there from the side-on view
   if (f.from) { const w = Math.max(0, 1 - f.t / .16) ** 2; if (w > 0) for (let k = 0; k < 3; k++) pos[k] += f.from[k] * w; else f.from = null; }
   const nn = [a[3] + (b[3] - a[3]) * u, a[4] + (b[4] - a[4]) * u, a[5] + (b[5] - a[5]) * u];
   if (a.length > 6) f.spinRate = a[6] + (b[6] - a[6]) * u; else f.spinRate *= (1 - 0.12 * dt);   // older peers send six-wide records
@@ -950,8 +950,8 @@ function aimSpotFor(lie, P, side, putt, halfW) {
   if (top - score0 < .15) best = 0;   // only a real obstruction moves the rig: a leaf card's worth of difference keeps the familiar framing
   aimSpot.key = key; aimSpot.k = best; aimSpot.scores = scores; return best;
 }
-// A watched run-up: the side-on view (RUNUP.cam) through the approach, the hit and the wrap, then a cut to the running chase
-// (launchNow's camAt). It used to dolly round behind him from the hit: square to the line, that swing is a quarter circle in
+// A watched run-up: the side-on view (RUNUP.cam) through the approach, the hit, the wrap and the follow-through, then a glide
+// to the running chase (launchNow's camAt, flightCam's f.glide). It used to dolly round behind him from the hit: square to the line, that swing is a quarter circle in
 // half a second, and its middle frames lost him off the frame's edge with the fairway not yet in view.
 // the run-up lens for a side (sgn > 0: left of the line) `back` m behind the lie, into out; one place, so runCamSpot scores the
 // spot the camera takes
@@ -1152,7 +1152,7 @@ function beamCeiling(x, z, floor) {
   return Math.max(y, floor);
 }
 const chaseFov = () => camera.aspect < .8 ? 66 : camera.aspect < 1.2 ? 58 : CHASE.fov;   // an upright phone's 50° (vertical) lens was only ~24° wide: discs left the frame
-const CHASE = { fov: 50, hold: .1, blend: .6, back: 4.5, up: 1.5, lead: 3, lift: .3, land: .45, rate: .75, track: 6 };   // rate: a drive plays at 3/4 speed, a 60 m drive hangs ~2.5 s as a real one does (the physics' 1.9 s read as a dolly shot)
+const CHASE = { fov: 50, hold: .1, blend: .6, back: 4.5, up: 1.5, lead: 3, lift: .3, land: .45, rate: .75, track: 6, at: .345, glide: .36 };   // rate: a drive plays at 3/4 speed, a 60 m drive hangs ~2.5 s as a real one does (the physics' 1.9 s read as a dolly shot)
 // The chase's pull-in sees trunks and crowns only: the built blockers have their own rules (the lens ducks under the arch's beam,
 // beamCeiling, and steps beside its legs, the tents and the flags, the nudge below). A drive skimming the arch's leg 0.4 m off its
 // cover put the segment behind the disc inside the leg's 1.2 m berth, so the pull dragged the lens in to 0.6 m behind the disc and
@@ -1213,8 +1213,9 @@ function flightPlan(f) {
 // A watched run-up hands over late (camAt): by the end of the follow-through the disc is ~20 m down the fairway. The chase used
 // to set off from the tee at rest and needed a second and a half to catch it, the disc a 2 px speck all the way (r4: a desktop
 // host lost a phone guest's drive), and its swoop down the line passed a lens-width from the arch's leg (the host's frame parked
-// on the BIRDIE BREW post) before overshooting into the crown the disc had slowed in. Now it cuts, at the end of the
-// follow-through, to the chase already running where the thrower's own camera is by then: 4.5 m behind the disc, at its speed.
+// on the BIRDIE BREW post) before overshooting into the crown the disc had slowed in. Now, at the end of the
+// follow-through, the chase starts already running where the thrower's own camera is by then: 4.5 m behind the disc, at its
+// speed, and the lens glides onto it from the side-on view (the cut read as "the camera cuts from behind to front").
 function flightCam(f, dt) {
   const D = f.pos, cut = !f.cam && f.cut, c = f.cam || (f.cam = flightPlan(f)), S = THREE.MathUtils.smoothstep;
   if (cut) { c.t0 = f.t - CHASE.hold - CHASE.blend; c.F0 = chaseFov(); c.S0 = 0; if (Math.hypot(f.hv[0], f.hv[2]) > 1e-4) c.dir.set(f.hv[0], 0, f.hv[2]).normalize(); }   // the blends done: no shoulder arc, the chase lens
@@ -1287,7 +1288,16 @@ function flightCam(f, dt) {
   if (wf === 1 && wg < 1 && !c.landCut) { c.landCut = true; cam.snap = true; }
   if (wf > 0) { cam.tPos.lerp(c.LP, wf); cam.tLook.lerp(c.LL, wf); pushOut(world, cam.tPos); }
   cam.tShift = (c.S0 || 0) * (1 - w);   // a long putt leaving its locked frame lets the lens shift go with the move, not in one frame
-  return c.F0 + (chaseFov() - c.F0) * w;   // the aim lens eases out with the move: no zoom-out snap at release
+  const fov = c.F0 + (chaseFov() - c.F0) * w;   // the aim lens eases out with the move: no zoom-out snap at release
+  // g21 (m-throw: "the camera cuts from behind to front"): a watched run-up's side-on view now holds through the follow-through
+  // (CHASE.at flight s, ~.46 s: the m-throw strip's last frame is .43 s after the release) and then glides into the chase
+  // instead of cutting: the chase rig runs from the hand-off as the cut had it, and the lens eases from where the side-on view
+  // stood onto it over CHASE.glide flight s, the eyes a little ahead of the body so the disc comes into the frame first
+  if (!f.glide) return fov;
+  const g = f.glide, e = S(f.t, g.t0, g.t0 + CHASE.glide), el = S(f.t, g.t0, g.t0 + CHASE.glide * .75);
+  cam.tPos.lerpVectors(g.P, cam.tPos, e); cam.tPos.y += Math.sin(Math.PI * e) * .5; pushOut(world, cam.tPos); cam.tLook.lerpVectors(g.L, cam.tLook, el); cam.tShift = g.S * (1 - e);
+  if (e >= 1) f.glide = null;
+  return g.F + (fov - g.F) * e;
 }
 function puttDodge(lie, P) {
   const h = holes[G.holeIdx], key = `${G.holeIdx}:${lie.x.toFixed(2)}:${lie.z.toFixed(2)}`;
@@ -1601,7 +1611,7 @@ function roundConfig() {
 function snapshot() {
   return { config: roundConfig(), holeIdx: G.holeIdx, cur: G.cur, phase: G.phase, seq: G.shotSeq,
     players: G.players.map(p => ({ scores: [...p.scores], strokes: p.strokes, done: p.done, lie: [...p.lie], lieDist: p.lieDist })),
-    flight: G.flight ? structuredClone({ ...G.flight, cam: null }) : null, shot: G.remoteShot || null };   // the chase rig holds THREE vectors: a guest rebuilds its own (sent, they arrived as plain objects and flightCam threw every frame)
+    flight: G.flight ? structuredClone({ ...G.flight, cam: null, glide: null }) : null, shot: G.remoteShot || null };   // the chase rig holds THREE vectors: a guest rebuilds its own (sent, they arrived as plain objects and flightCam threw every frame)
 }
 async function restoreRoom(s) {
   if (G.syncing || !s?.config || s.config.players.length > MAX_PLAYERS) return;
