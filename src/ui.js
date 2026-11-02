@@ -3,8 +3,10 @@ import { DISCS, THROWS } from './physics.js';
 import { icon } from './icons.js';
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
-// a phone on its side: the aim pill's line rides the swipe hint's plate as its first row (ui.css), one legend over the throw chip
-document.querySelector('#pad .hint')?.insertAdjacentHTML('afterbegin', `<span class="hint-aim">${icon('pan')}Drag to aim</span>`);
+// a phone on its side: the aim pill's line rides the swipe hint's plate (ui.css), one legend over the throw chip. The swipe's arrow
+// and words share one box (display: contents elsewhere), so when a long throw's words wrap the legend, the arrow stays with them
+const hintPlate = document.querySelector('#pad .hint');
+if (hintPlate) { const swipe = document.createElement('span'); swipe.className = 'hint-swipe'; swipe.append(...hintPlate.children); hintPlate.append(swipe); hintPlate.insertAdjacentHTML('afterbegin', `<span class="hint-aim">${icon('pan')}Drag to aim</span>`); }
 // and the wind strip docks under the score plate there: the plate's box, measured whenever its size or the viewport changes
 const plate = document.getElementById('top'), dock = () => { const s = document.documentElement.style; s.setProperty('--plate-x', plate.offsetLeft + 'px'); s.setProperty('--plate-y', plate.offsetTop + plate.offsetHeight + 'px'); s.setProperty('--plate-w', plate.offsetWidth + 'px'); };
 if (plate) { new ResizeObserver(dock).observe(plate); addEventListener('resize', dock); }
