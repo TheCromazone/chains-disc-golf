@@ -97,38 +97,31 @@ export function terrainSplat(material, geometry, { splat, turf, pads, pin = { va
   const chips = [texture('chips', { flipY: false }), texture('chips_n', { flipY: false, srgb: false })];   // tools/build-chips.py: rows run with +z, so no flip (its normal's y is d/dz)
   if (chips.every(Boolean)) Object.assign(tiles, { gChips: chips[0], gChipsN: chips[1] });
   for (const t of Object.values(tiles)) t.anisotropy = lite ? 8 : 16;   // the tee camera sees the ground at a grazing angle; at 4x phones' turf and mulch read "smeared" under the temporal resolve (blind check vs round 1, ground 0/4)
-  // Phones band-limit the photo turf (r20 crisp, 0/4 against the round before: "grainy per-pixel speckle across the fairway grass").
-  // The 8 m mottle and the 5.5 m turned clump tile are there for 0.5-8 m patches, but their texels (16 and 5 mm) fall to a pixel or
-  // less from ~10 m out, so their top mips drew per-pixel noise over the whole mid lawn: two mips coarser (texels ~4 px) keeps the
-  // patches without the speckle. The fine blade tiles keep every mip at the feet and lose one past ~10 m. Ground luma energy finer
-  // than 2 px halves on the phone tee and putt; both tiles weigh a little more there, so 4-8 px patch detail stays where it was.
-  const tile = (name, s, b = '0.') => `gTile(${name},p,${s},${vec3s(TILE_MEAN[name.slice(1).toLowerCase()])},${b})`;
+  const tile = (name, s) => `gTile(${name},p,${s},${vec3s(TILE_MEAN[name.slice(1).toLowerCase()])})`;
   material.onBeforeCompile = s => {
     for (const k in tiles) s.uniforms[k] = { value: tiles[k] };
     s.uniforms.gPads = { value: pads.map(p => new THREE.Vector4(...p)) }; s.uniforms.gPin = pin;
     s.vertexShader = 'attribute vec4 splat,turf;varying vec4 vSplat,vTurf;varying vec2 vGround;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat=splat;vTurf=turf;vGround=position.xz;');
     s.fragmentShader = `${lite ? '#define GROUND_LITE\n' : ''}${tiles.gChips ? '#define GROUND_CHIPS\nuniform sampler2D gChips,gChipsN;' : ''}vec3 gChipN=vec3(0.);uniform sampler2D gLawn,gRough,gMottle,gGravel,gSand,gDuff;uniform vec4 gPads[${pads.length}],gPin;varying vec4 vSplat,vTurf;varying vec2 vGround;${GROUND_GLSL}
-      vec3 gTile(sampler2D t,vec2 p,float s,vec3 mean,float bias){
-        vec3 a=texture2D(t,p/s,bias).rgb;
+      vec3 gTile(sampler2D t,vec2 p,float s,vec3 mean){
+        vec3 a=texture2D(t,p/s).rgb;
         ${lite ? '' : `vec3 b=texture2D(t,mat2(.8,-.6,.6,.8)*p/(s*1.9)+.37).rgb; float w=smoothstep(.3,.7,gNoise(p/(s*2.7)+11.));
         a=mean+(mix(a,b,w)-mean)*inversesqrt(w*w+(1.-w)*(1.-w));`}
         return a/mean;
       }\n` + s.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal=normalize(normal+(viewMatrix*vec4(gChipN.x,0.,gChipN.y,0.)).xyz*gChipN.z);').replace('#include <color_fragment>', `{ vec2 p=vGround; float br=gBreak(p),dry=gDry(vSplat.w,br);
-        float fb=${lite ? 'smoothstep(6.,14.,length(vViewPosition))' : '0.'};   // the fine tiles' mip bias
-        vec3 detail=mix(${tile('gRough', 1.7, 'fb')},${tile('gLawn', .9, 'fb')},vTurf.x);
-        detail*=mix(vec3(1.),gTile(gMottle,mat2(.6,.8,-.8,.6)*p,8.,${vec3s(TILE_MEAN.mottle)},${lite ? '2.' : '0.'}),${lite ? '.85' : '.7'});   // two orientations break the photo's diagonal mowing bands into patches
-        detail*=mix(1.,dot(gTile(gRough,mat2(-.28,.96,-.96,-.28)*p,5.5,${vec3s(TILE_MEAN.rough)},${lite ? '2.' : '0.'}),vec3(.33)),${lite ? '.6' : '.45'});   // clumps 0.5-2 m wide that still read at 20-80 m, where the fine tiles have gone to their mean (Mobile too: two fetches, mean 1; its mid lawn read "a smooth painted green", ground 1/4)
+        vec3 detail=mix(${tile('gRough', 1.7)},${tile('gLawn', .9)},vTurf.x);
+        detail*=mix(vec3(1.),gTile(gMottle,mat2(.6,.8,-.8,.6)*p,8.,${vec3s(TILE_MEAN.mottle)}),.7);   // two orientations break the photo's diagonal mowing bands into patches
+        detail*=mix(1.,dot(gTile(gRough,mat2(-.28,.96,-.96,-.28)*p,5.5,${vec3s(TILE_MEAN.rough)}),vec3(.33)),.45);   // clumps 0.5-2 m wide that still read at 20-80 m, where the fine tiles have gone to their mean (Mobile too: two fetches, mean 1; its mid lawn read "a smooth painted green", ground 1/4)
         vec3 c=gTurf(p,vColor,vTurf.xy,dry)*mix(detail,vec3(dot(detail,vec3(.33))),dry*.4);
         vec2 fp=fwidth(p); float fw=max(fp.x,fp.y);   // metres per pixel along the view: the tee camera sees the slope at ~8 degrees, so ~.1 m at 20 m
         float lv=clamp(log2(fw*${lite ? '9.' : '14.'}/.3),0.,6.),l0=floor(lv),lt=lv-l0,s0=.3*exp2(l0);   // tufts stay ~14 px wide at every distance (7 at the critics' 640 px): a fine octave hands over to one twice as coarse instead of fading to a smooth mean, so the far hill keeps its clumps
         vec2 k0=gCell(p/s0+l0*17.),k1=gCell(p/(s0*2.)+l0*17.+17.);
-        vec2 eb=${lite ? 'vec2(smoothstep(0.,3.*fw/s0,k0.x),smoothstep(0.,1.5*fw/s0,k1.x))' : 'vec2(1.)'};   // Lite: 1 inside a tuft, 0 on its border (~3 px): neighbouring tufts' vigour, thatch and tussock meet at the mean instead of stepping on a one-pixel polygon edge (r20 crisp: "speckle", "blocky")
-        float gw=${lite ? '.16' : '.07'},gp=mix(1.-smoothstep(0.,gw+fw*1.4/s0,k0.x),1.-smoothstep(0.,gw+fw*.7/s0,k1.x),lt),cl=mix(mix(.5,k0.y,eb.x),mix(.5,k1.y,eb.y),lt)*(1.-gp*${lite ? '.5' : '.75'});   // dark soil and shadow between tufts; each tuft its own vigour
+        float gw=${lite ? '.16' : '.07'},gp=mix(1.-smoothstep(0.,gw+fw*1.4/s0,k0.x),1.-smoothstep(0.,gw+fw*.7/s0,k1.x),lt),cl=mix(k0.y,k1.y,lt)*(1.-gp*${lite ? '.5' : '.75'});   // dark soil and shadow between tufts; each tuft its own vigour
         c=mix(c*mix(${lite ? '1.,1.42' : '.82,1.26'},smoothstep(.3,.85,cl)),mix(c*.42,${vec3s([.15, .095, .05])},max(dry,gWorn(p)*.6)*.7),(1.-smoothstep(.12,.35,cl))*${lite ? '.3' : '.8'});   // light clumps over dark thatch, bare soil where it is dry: what a photo tile averaged to its mean cannot show at 20 m. Lite: wide soft gaps, half as dark (its sharp, untemporal frame drew Full's thin dark seams as cracked tiles on the tee's hill)
         c=mix(c,dot(c,vec3(.3,.59,.11))*vec3(1.25,1.12,.6),smoothstep(.75,1.,cl)*.3);   // the odd tuft gone to seed, olive-tan
         { float wz=smoothstep(.32,.72,gNoise(p/4.3+29.)*.6+gNoise(p/1.5+3.)*.4)*(1.-dry*.5),fd=.1+wz*.42,t0=fract(k0.y*53.7),t1=fract(k1.y*53.7);   // worn zones 2-6 m across where a third to half the clumps are dead thatch
-          float dead=mix(step(t0,fd)*eb.x,step(t1,fd)*eb.y,lt)*(1.-gp*.6),lush=mix(step(.74,t0)*eb.x,step(.74,t1)*eb.y,lt)*(1.-wz*.7),lm=dot(c,vec3(.3,.59,.11));
-          c=mix(c,lm*mix(vec3(1.4,1.14,.6),vec3(1.05,.8,.48)*.78,${lite ? 'mix(step(.5,fract(k0.y*91.3)),step(.5,fract(k1.y*91.3)),lt)' : 'step(.5,fract(k0.y*91.3))'}),dead*${lite ? '.62' : '.55'});   // a clump of dead thatch is straw or brown, not a darker green: the hue breaks the lawn up at 20-40 m, where every clump is a few pixels (gauntlet r3 ground: "a smooth tinted carpet with no blade or soil breakup")
+          float dead=mix(step(t0,fd),step(t1,fd),lt)*(1.-gp*.6),lush=mix(step(.74,t0),step(.74,t1),lt)*(1.-wz*.7),lm=dot(c,vec3(.3,.59,.11));
+          c=mix(c,lm*mix(vec3(1.4,1.14,.6),vec3(1.05,.8,.48)*.78,step(.5,fract(k0.y*91.3))),dead*${lite ? '.62' : '.55'});   // a clump of dead thatch is straw or brown, not a darker green: the hue breaks the lawn up at 20-40 m, where every clump is a few pixels (gauntlet r3 ground: "a smooth tinted carpet with no blade or soil breakup")
           c=mix(c,max(mix(vec3(lm),c,1.3),0.)*.58,lush*.75); }   // and a quarter are dense tussocks, dark in their own shade and a richer green: Disc Golf Masters' lawn is dark clumps on a paler, drier mat
         br+=(cl-.45)*1.1;   // every cover edge frays at clump scale: tufts into the gravel, bare fingers into the turf
         vec2 sp=gSpot(p,gEdge(vSplat.x,vTurf.zw));
@@ -169,7 +162,7 @@ export function terrainSplat(material, geometry, { splat, turf, pads, pin = { va
         c*=1.-.45*(1.-smoothstep(0.,.25,pd));   // contact shade where the pad sits on the ground`}
         diffuseColor.rgb=c; }`);
   };
-  material.customProgramCacheKey = () => 'chains-ground-v16' + (lite ? '-lite' : '');
+  material.customProgramCacheKey = () => 'chains-ground-v15' + (lite ? '-lite' : '');
   return material;
 }
 

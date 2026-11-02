@@ -1006,18 +1006,15 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
   {
     // One tuft: 10 single-triangle blades, 55-100% of the clump's height, fanning out from a 7 cm root, a few gone to straw.
     // Lit like the turf (up-leaning normals on both faces, no flip), darker at the root (windMaterial's grass ramp).
-    // Mobile feathers the top half of each blade out through alpha-to-coverage on its MSAA canvas, which the held frame's jittered
-    // resolve averages into a soft taper: solid to the tip, the blades ended in "spiky, hard alpha-cut" points (r20 crisp).
-    const trng = makeRng(seed + 733), P = [], C = [], N = [], T = [];
+    const trng = makeRng(seed + 733), P = [], C = [], N = [];
     for (let b = 0; b < 10; b++) {
       const a = trng() * 6.283, r = Math.sqrt(trng()) * .07, x0 = Math.cos(a) * r, z0 = Math.sin(a) * r, h = .55 + trng() * .45, w = .03 + trng() * .025;
       const la = a + (trng() - .5) * 1.4, lean = h * (.12 + trng() * .45), fx = -Math.sin(la) * w, fz = Math.cos(la) * w, k = .72 + trng() * .5, straw = trng() < .14;
       P.push(x0 - fx, -.04, z0 - fz, x0 + fx, -.04, z0 + fz, x0 + Math.cos(la) * lean, h, z0 + Math.sin(la) * lean);
       for (let j = 0; j < 3; j++) { C.push(...(straw ? [1.3 * k, 1.12 * k, .55 * k] : [k, k * (1 + (trng() - .5) * .12), k])); N.push(Math.cos(la) * .287, .958, Math.sin(la) * .287); }
-      T.push(0, 0, 1);
     }
     const tuftGeo = new THREE.BufferGeometry(); tuftGeo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); tuftGeo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-    tuftGeo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); tuftGeo.setAttribute('tip', new THREE.Float32BufferAttribute(T, 1));
+    tuftGeo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
     // Every tuft grows out of what it stands in grow out of what they stand in (grass.js gTuftTint, the carpet's own ground data): the lower
     // third of every blade fades into the ground at its root (mulch, gravel, or that turf in shade) before windMaterial's root
     // shade, a contact shadow in the ground's own colour, so a clump on brown mulch is no longer a lime card standing on it (r3
@@ -1027,14 +1024,13 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
     // beside the bed "repeated, oversaturated sprite cards stuck on top of the turf"), and their green a quarter less saturated.
     const tuftC = cRough.clone().lerp(cFair, .4).multiplyScalar(quality === 'low' ? 1.1 : 1), tl = tuftC.r * .3 + tuftC.g * .59 + tuftC.b * .11;
     tuftC.lerp(new THREE.Color(tl * 1.08, tl, tl * .8), .25);
-    const gr = carpet.userData.ground, rimMat = windMaterial(toonMaterial({ color: tuftC, vertexColors: true, roughness: .9, side: THREE.DoubleSide, alphaToCoverage: quality === 'low' }), windClock, true), rimCompile = rimMat.onBeforeCompile;
+    const gr = carpet.userData.ground, rimMat = windMaterial(toonMaterial({ color: tuftC, vertexColors: true, roughness: .9, side: THREE.DoubleSide }), windClock, true), rimCompile = rimMat.onBeforeCompile;
     rimMat.onBeforeCompile = s => { rimCompile(s); Object.assign(s.uniforms, gr.uniforms);
-      s.vertexShader = `attribute float tip;varying float vTuftTip;varying vec3 vTuftBlade,vTuftSoil;${gr.glsl}\n` + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vTuftTip=tip;
+      s.vertexShader = `varying vec3 vTuftBlade,vTuftSoil;${gr.glsl}\n` + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
         gTuftTint((modelMatrix*vec4(instanceMatrix[3].xyz,1.)).xz,vTuftBlade,vTuftSoil);
         #endif`);
-      s.fragmentShader = 'varying float vTuftTip;varying vec3 vTuftBlade,vTuftSoil;\n' + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>\ndiffuseColor.rgb=mix(vTuftSoil,diffuseColor.rgb,smoothstep(0.,.35,vBladeY));${quality === 'low' ? 'diffuseColor.a*=1.-smoothstep(.45,1.,vTuftTip);' : ''}`)
+      s.fragmentShader = 'varying vec3 vTuftBlade,vTuftSoil;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb=mix(vTuftSoil,diffuseColor.rgb,smoothstep(0.,.35,vBladeY));')
         .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); };
     rimMat.customProgramCacheKey = () => 'chains-tuft-rim-' + quality;
     const fringeAt = (x, z) => {   // 1 on the turf just outside the ground shader's gravel (gCover without its noise)
