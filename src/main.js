@@ -1292,10 +1292,10 @@ function flightCam(f, dt) {
   // g21 (m-throw: "the camera cuts from behind to front"): a watched run-up's side-on view now holds through the follow-through
   // (CHASE.at flight s, ~.46 s: the m-throw strip's last frame is .43 s after the release) and then glides into the chase
   // instead of cutting: the chase rig runs from the hand-off as the cut had it, and the lens eases from where the side-on view
-  // stood onto it over CHASE.glide flight s, the eyes a little ahead of the body so the disc comes into the frame first
+  // stood onto it over CHASE.glide flight s (the eyes on the same ease: led, the first frame of the move already panned ~20 deg)
   if (!f.glide) return fov;
-  const g = f.glide, e = S(f.t, g.t0, g.t0 + CHASE.glide), el = S(f.t, g.t0, g.t0 + CHASE.glide * .75);
-  cam.tPos.lerpVectors(g.P, cam.tPos, e); cam.tPos.y += Math.sin(Math.PI * e) * .5; pushOut(world, cam.tPos); cam.tLook.lerpVectors(g.L, cam.tLook, el); cam.tShift = g.S * (1 - e);
+  const g = f.glide, e = S(f.t, g.t0, g.t0 + CHASE.glide);
+  cam.tPos.lerpVectors(g.P, cam.tPos, e); cam.tPos.y += Math.sin(Math.PI * e) * .5; pushOut(world, cam.tPos); cam.tLook.lerpVectors(g.L, cam.tLook, e); cam.tShift = g.S * (1 - e);
   if (e >= 1) f.glide = null;
   return g.F + (fov - g.F) * e;
 }
