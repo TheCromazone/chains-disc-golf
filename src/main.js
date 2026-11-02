@@ -1152,7 +1152,7 @@ function beamCeiling(x, z, floor) {
   return Math.max(y, floor);
 }
 const chaseFov = () => camera.aspect < .8 ? 66 : camera.aspect < 1.2 ? 58 : CHASE.fov;   // an upright phone's 50° (vertical) lens was only ~24° wide: discs left the frame
-const CHASE = { fov: 50, hold: .1, blend: .6, back: 4.5, up: 1.5, lead: 3, lift: .3, land: .45, rate: .75, track: 6, at: .345, glide: .36 };   // rate: a drive plays at 3/4 speed, a 60 m drive hangs ~2.5 s as a real one does (the physics' 1.9 s read as a dolly shot)
+const CHASE = { fov: 50, hold: .1, blend: .6, back: 4.5, up: 1.5, lead: 3, lift: .3, land: .45, rate: .75, track: 6, at: .37, glide: .36 };   // rate: a drive plays at 3/4 speed, a 60 m drive hangs ~2.5 s as a real one does (the physics' 1.9 s read as a dolly shot)
 // The chase's pull-in sees trunks and crowns only: the built blockers have their own rules (the lens ducks under the arch's beam,
 // beamCeiling, and steps beside its legs, the tents and the flags, the nudge below). A drive skimming the arch's leg 0.4 m off its
 // cover put the segment behind the disc inside the leg's 1.2 m berth, so the pull dragged the lens in to 0.6 m behind the disc and
@@ -1290,7 +1290,7 @@ function flightCam(f, dt) {
   cam.tShift = (c.S0 || 0) * (1 - w);   // a long putt leaving its locked frame lets the lens shift go with the move, not in one frame
   const fov = c.F0 + (chaseFov() - c.F0) * w;   // the aim lens eases out with the move: no zoom-out snap at release
   // g21 (m-throw: "the camera cuts from behind to front"): a watched run-up's side-on view now holds through the follow-through
-  // (CHASE.at flight s, ~.46 s: the m-throw strip's last frame is .43 s after the release) and then glides into the chase
+  // (CHASE.at flight s, ~.49 s: the m-throw strip's last frame is .43 s after the release) and then glides into the chase
   // instead of cutting: the chase rig runs from the hand-off as the cut had it, and the lens eases from where the side-on view
   // stood onto it over CHASE.glide flight s (the eyes on the same ease: led, the first frame of the move already panned ~20 deg)
   if (!f.glide) return fov;
