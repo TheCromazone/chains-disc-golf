@@ -966,3 +966,243 @@ body:not([data-phase='result']) #throwStats { opacity: 0; }
 @media (max-height: 520px) and (min-aspect-ratio: 5/4) { #bag.overlay { padding-top: calc(8px + var(--sat)); padding-bottom: calc(8px + var(--sab)); } #bag .panel { padding: 12px 14px; } .bag-head h2 { font-size: 26px; } .bag-head .eyebrow { display: none; } }
 @media (prefers-reduced-motion: reduce) { #bagNote.full, .bag-card.full { animation: none; } }
 /* ==== end play ==== */
+/* ==== ui ==== */
+/* Clubhouse: the round's two choices sit on the sheet, always open; Career and Settings are two quiet doors under them. */
+.round-setup { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 7px 9px 8px; border-radius: 12px; background: #ffffff33; box-shadow: inset 0 1px 1px #ffffffc0, inset 0 0 0 1px #ffffff55; }
+.round-setup .f { gap: 4px; font-family: var(--display); font-size: 11px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: var(--ink); }
+.round-setup .seg button { min-width: 40px; font-family: var(--display); font-size: 14px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+.hub-link { justify-content: flex-start; gap: 9px; min-height: 46px; padding: 6px 10px; text-align: left; border-radius: 12px; background: linear-gradient(145deg, #ffffffaa, #d7f0ff80); }
+.hub-link > [data-icon] .icon { width: 19px; height: 19px; color: #1884a5; }
+.hl-copy { display: flex; flex-direction: column; min-width: 0; }
+.hl-copy b { font-family: var(--display); font-size: 16px; font-weight: 800; letter-spacing: .8px; line-height: 1.05; text-transform: uppercase; }
+.hl-copy small { overflow: hidden; color: var(--muted); font-size: 10.5px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Sheets (courses, career, settings): one wide glass sheet, its title and way out on one line, the body scrolling under it. */
+.overlay.sheet .panel { display: flex; flex-direction: column; gap: 10px; width: min(780px, 100%); padding: 14px 16px 16px; overflow: hidden; }
+.sheet-head { display: flex; align-items: center; gap: 16px; flex: none; }
+.sheet-head > div:first-child { margin-right: auto; }
+.sheet-head h2 { margin: 2px 0 0; font-size: 30px; white-space: nowrap; }
+.sheet-head .eyebrow { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.sheet-head .eyebrow .icon { width: 15px; height: 15px; }
+.sheet-close { flex: none; min-width: 92px; font-family: var(--display); font-size: 15px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; }
+.sheet-close .icon { width: 17px; height: 17px; }
+.sheet-body { min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: #81928060 transparent; }
+.tabs { display: flex; gap: 2px; flex: none; box-shadow: inset 0 -1px #ffffffb0; }
+.tabs button { min-height: 38px; padding: 6px 14px 7px; border: 0; border-radius: 8px 8px 0 0; background: none; box-shadow: none; color: var(--muted); font-family: var(--display); font-size: 15px; font-weight: 700; letter-spacing: 1.1px; text-transform: uppercase; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.tabs button.on { background: #ffffff66; color: var(--ink); box-shadow: inset 0 -3px var(--accent); }
+.tabs button i { margin-left: 2px; color: var(--accent); font-size: 12px; font-style: normal; font-variant-numeric: tabular-nums; letter-spacing: .4px; }
+.tabs button i:empty { display: none; }
+
+/* Course picker: four destinations in a grid, each with the numbers a player picks by and the card's own hole strip. */
+.course-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 8px; }   /* max-content: a short screen scrolls the list, it never squeezes a card */
+.course-card { align-items: flex-start; min-height: 0; padding: 12px 12px 11px 14px; }
+.course-card .cinfo b { font-size: 24px; margin: 2px 0 4px; }
+.course-card .cinfo .cc-nums { display: flex; align-items: baseline; gap: 12px; margin-bottom: 2px; color: #e3ecde; font-family: var(--display); font-size: 13px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; white-space: nowrap; }
+.course-card .cinfo .cc-nums b { display: inline; margin: 0; font-size: 19px; letter-spacing: .2px; font-variant-numeric: tabular-nums; }
+.course-card .cinfo .cc-best { margin-left: auto; color: var(--mint); font-weight: 800; }
+.cc-strip { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); margin-top: 8px; border-radius: 7px; overflow: hidden; background: #0a16129e; box-shadow: inset 0 1px 0 #ffffff24, inset 0 0 0 1px #ffffff1c; }
+.cc-strip i { display: grid; justify-items: center; padding: 3px 0 2px; font-style: normal; font-family: var(--display); line-height: 1.1; }
+.cc-strip i + i { box-shadow: inset 1px 0 #ffffff17; }
+.cc-strip em { color: #ffffff8f; font-size: 10px; font-style: normal; font-weight: 700; }
+.course-card .cinfo .cc-strip b { margin: 0; font-size: 15px; letter-spacing: 0; }
+.cc-strip small { color: #cfdccb; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cc-strip i.wet em::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 3px; border-radius: 0 50% 50% 50%; background: #74cdf2; transform: rotate(45deg); }   /* a drop: water in play */
+.course-card.on { color: #fff; }
+
+/* Stat lines (the round report and the career sheet share them): name, rate, made / tries, a bar, a tick at the average. */
+.sl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 24px; }
+.sl { --fill: var(--accent); display: grid; grid-template-columns: minmax(0, 1fr) auto 38px; align-items: baseline; gap: 3px 6px; font-family: var(--display); }
+.sl-name { overflow: hidden; font-size: 13px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; white-space: nowrap; text-overflow: ellipsis; }
+.sl b { font-size: 20px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.sl small { opacity: .62; font-size: 11px; font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sl-bar { position: relative; grid-column: 1 / -1; height: 5px; border-radius: 3px; background: color-mix(in srgb, currentColor 13%, transparent); }
+.sl-bar i { display: block; height: 100%; min-width: 0; border-radius: 3px; background: var(--fill); }
+.sl-bar u { position: absolute; top: -3px; width: 2px; height: 11px; margin-left: -1px; border-radius: 1px; background: currentColor; }
+.sl.inv { --fill: #e2504c; }
+.sl.none b { opacity: .45; }
+.mix { margin-top: 13px; font-family: var(--display); }
+.mix-bar { display: flex; gap: 2px; height: 9px; border-radius: 5px; overflow: hidden; }
+.mix-bar i, .mix-key span::before { background: var(--c); }
+.mix-key { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; }
+.mix-key span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; }
+.mix-key b { font-size: 14px; font-weight: 800; }
+.m-aces { --c: #e2a800; } .m-eagles { --c: #0f8a55; } .m-birdies { --c: #35c486; } .m-pars { --c: #8fa7b5; } .m-bogeys { --c: #e39a35; } .m-doubles { --c: #d1483f; }
+
+/* Career sheet. */
+.career-heads { display: flex; gap: 22px; margin-right: 6px; font-family: var(--display); }
+.career-heads div { display: flex; flex-direction: column; align-items: flex-end; }
+.career-heads b { font-size: 28px; font-weight: 800; line-height: 1; letter-spacing: .2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.career-heads small { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; white-space: nowrap; }
+#careerBody { padding: 4px 2px 2px; }
+.career-stats { display: grid; grid-template-columns: minmax(0, 1fr) 216px; gap: 22px; }
+.recs { align-self: start; padding: 2px 12px; border-radius: 12px; background: #ffffff4d; box-shadow: inset 0 1px 1px #ffffffc0, inset 0 0 0 1px #ffffff55; font-family: var(--display); }
+.rec { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 5px 0 4px; }
+.rec + .rec { box-shadow: inset 0 1px #12374e17; }
+.rec span { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 1.1px; text-transform: uppercase; white-space: nowrap; }
+.rec b { font-size: 18px; font-weight: 800; text-transform: uppercase; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cc-row { display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)); align-items: center; gap: 14px; padding: 9px 4px; font-family: var(--display); }
+.cc-row + .cc-row { box-shadow: inset 0 1px #12374e17; }
+.cc-name b { display: block; font-size: 20px; font-weight: 800; letter-spacing: .3px; line-height: 1.05; text-transform: uppercase; }
+.cc-name small, .cc-rec small { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 1.1px; text-transform: uppercase; }
+.cc-rec { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 0 14px; font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; }
+.cc-rec small { grid-column: 1 / -1; }
+.cc-rec b { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cc-row.none .cc-name b, .cc-row.none .cc-name small { opacity: .6; }
+#career .under { color: #0f8a55; }
+.rd { display: grid; grid-template-columns: 54px minmax(0, 1.1fr) minmax(0, 1.6fr) auto; align-items: center; gap: 12px; padding: 7px 4px; font-family: var(--display); }
+.rd + .rd { box-shadow: inset 0 1px #12374e17; }
+.rd-date, .rd small { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; white-space: nowrap; }
+.rd-name b { display: block; overflow: hidden; font-size: 17px; font-weight: 800; letter-spacing: .3px; line-height: 1.05; text-transform: uppercase; white-space: nowrap; text-overflow: ellipsis; }
+.rd-nums { overflow: hidden; text-overflow: ellipsis; }
+.rd-score { display: flex; align-items: baseline; gap: 9px; }
+.rd-score b { min-width: 34px; font-size: 22px; font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
+.rd-score b.over { color: var(--ink); }
+.badge-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; }
+.badge-tile { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 4px 0; font-family: var(--display); }
+.badge-tile .medal { width: 34px; height: 34px; padding: 6px; flex: none; border-radius: 50%; color: #6f8796; background: #ffffff59; box-shadow: inset 0 1px 1px #fff, inset 0 -1px 1px #87b9d755; }
+.badge-tile.got .medal { color: #5a3d00; background: linear-gradient(180deg, #ffffff73, #ffffff00 55%), linear-gradient(150deg, #ffd869, #e5a520); box-shadow: inset 0 1px 1px #fff3c4, inset 0 -1px 1px #9c680a66, 0 1px 2px #0c111426; }
+.badge-tile > span { display: flex; flex-direction: column; min-width: 0; }
+.badge-tile b { font-size: 15px; font-weight: 800; letter-spacing: .7px; line-height: 1.1; text-transform: uppercase; }
+.badge-tile small { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; font-size: 11px; line-height: 1.25; opacity: .72; }
+.badge-tile:not(.got) b { opacity: .7; }
+.empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 12px 14px; text-align: center; }
+.empty > .icon { width: 34px; height: 34px; color: var(--accent); }
+.empty b { font-family: var(--display); font-size: 24px; font-weight: 800; letter-spacing: .4px; line-height: 1; text-transform: uppercase; }
+.empty > span { max-width: 44ch; color: var(--muted); font-size: 13px; }
+.empty button { min-width: 180px; margin-top: 8px; font-family: var(--display); font-size: 17px; letter-spacing: .8px; text-transform: uppercase; }
+
+/* Settings: groups of rows, a label with its one-line note on the left and the control on the right. */
+.set-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 22px; align-items: start; }
+.set-group h3 { margin: 0 0 2px; color: var(--accent); font-family: var(--display); font-size: 12px; font-weight: 700; letter-spacing: 1.8px; text-transform: uppercase; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 5px 0; box-shadow: inset 0 1px #ffffff8c; }
+.set-row > :first-child { min-width: 0; color: var(--text); font-size: 13.5px; font-weight: 650; line-height: 1.2; }
+.set-row small { display: block; overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 450; white-space: nowrap; text-overflow: ellipsis; }
+.set-row .seg { flex: none; }
+.set-row .seg button { min-width: 62px; min-height: 34px; padding: 6px 10px; font-size: 12.5px; }
+.set-row > button, .set-confirm button { flex: none; min-width: 92px; min-height: 38px; padding: 7px 12px; font-size: 13px; }
+.set-confirm { display: flex; gap: 6px; } .set-confirm #btnResetNo, .set-confirm #btnResetYes { min-width: 68px; }
+.set-confirm .danger { color: #fff; border-color: #f3a7a0; background: linear-gradient(180deg, #ffffff30, #ffffff00 52%), #c9413a; text-shadow: 0 1px 1px #7a1d1d66; }
+#volRange { flex: 0 1 170px; width: 170px; min-height: 30px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; accent-color: var(--accent); }
+#settings.in-round .set-row.gfx, #settings.in-round .set-row.hand, #settings.in-round .set-row.turns { opacity: .5; }
+#settings .seg button:disabled { cursor: default; }
+@media (min-width: 800px) {   /* three columns: the whole sheet on one screen, nothing to scroll on a phone on its side */
+  #settings .panel { width: min(900px, 100%); }
+  .set-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 20px; }
+  .set-group:nth-child(1) { grid-area: 1 / 1; } .set-group:nth-child(2) { grid-area: 1 / 2; } .set-group:nth-child(3) { grid-area: 1 / 3 / span 2; } .set-group:nth-child(4) { grid-area: 2 / 2; } .set-group:nth-child(5) { grid-area: 2 / 1; }
+}
+
+/* Round report: the folder tab is three, the lit one joined to the mint title; the panes stand where the grid stood. */
+.score-tabs { display: flex; align-items: flex-end; gap: 10px; }
+#score .score-tabs .eyebrow { align-self: flex-end; align-items: center; }
+#score .score-tabs .eyebrow .icon { width: 16px; height: 16px; }
+#score .score-tabs:has(#scoreTabs:not(.hidden)) .eyebrow { padding-left: 2px; background: none; }   /* with tabs beside it the label is a label, not a fourth tab */
+#score .panel:has(#scoreTabs:not(.hidden)) h2 { border-radius: 6px 0 0 0; }
+#scoreTabs { gap: 3px; margin-left: auto; box-shadow: none; }
+#scoreTabs button { min-height: 34px; padding: 7px 14px 5px; border-radius: 6px 6px 0 0; background: #0f5a3c; color: #fff; font-size: 13px; letter-spacing: 1.6px; }
+#scoreTabs button.on { background: var(--mint); color: var(--black); box-shadow: none; }
+#scoreTabs button i:not(:empty) { display: inline-grid; place-items: center; min-width: 17px; height: 17px; margin-left: 5px; padding: 0 4px; border-radius: 9px; background: #e5a520; color: var(--black); font-size: 11px; font-weight: 800; letter-spacing: 0; }
+.score-pane { display: none; min-height: var(--pane-h, 0); padding: 14px var(--gutter) 2px; color: var(--black); }
+#score[data-tab='stats'] #scoreStats, #score[data-tab='high'] #scoreHigh { display: block; }
+#score[data-tab='stats'] .score-grid, #score[data-tab='high'] .score-grid, #score[data-tab='stats'] #scoreBest, #score[data-tab='high'] #scoreBest { display: none; }
+#score .sl { --fill: #0f8a55; }
+#score .sl.inv { --fill: #c0392b; }
+.sl-legend { display: flex; align-items: center; gap: 16px; margin-top: 11px; color: #0c1114a8; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; }
+.sl-legend i { display: inline-block; width: 18px; height: 5px; margin-right: 6px; border-radius: 3px; background: #0f8a55; vertical-align: 1px; }
+.sl-legend u { display: inline-block; width: 2px; height: 11px; margin-right: 7px; border-radius: 1px; background: var(--black); vertical-align: -2px; }
+.sl-count { margin-left: auto; }
+.hl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.hl { display: flex; flex-direction: column; padding: 9px 12px 8px; border-radius: 6px; background: #0c11140a; box-shadow: inset 0 0 0 1.5px #0c111414; }
+.hl small { color: #0f5a3c; font-size: 11px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; white-space: nowrap; }
+.hl b { font-size: 36px; font-weight: 800; line-height: 1; letter-spacing: -.01em; text-transform: uppercase; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hl b em { margin-left: 4px; font-size: 15px; font-style: normal; letter-spacing: .6px; }
+.hl span { overflow: hidden; color: #0c1114a8; font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; white-space: nowrap; text-overflow: ellipsis; }
+.hl-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; margin-top: 11px; }
+.hl-badges > small { flex-basis: 100%; color: #0f5a3c; font-size: 11px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; }
+#score .badge-tile .medal { background: #0c11140d; box-shadow: inset 0 0 0 1.5px #0c111417; color: #0c111480; }
+#score .badge-tile.got .medal { color: #5a3d00; background: linear-gradient(180deg, #ffffff73, #ffffff00 55%), linear-gradient(150deg, #ffd869, #e5a520); box-shadow: inset 0 1px 1px #fff3c4, inset 0 -1px 1px #9c680a66; }
+
+/* Hole map: a small dark glass plate in a free corner of the HUD (under the score plate on a phone on its side, under the
+   sound and tools buttons elsewhere), the hole standing tee-up in it. A tap grows it; it bows out under the pin's tag. */
+#minimap { position: absolute; right: 12px; top: calc(130px + var(--sat)); z-index: 2; display: flex; flex-direction: column; gap: 3px; width: 62px; min-height: 0; padding: 3px; border: 1px solid #ffffff42; border-top-color: #ffffff70; border-radius: 10px; background: linear-gradient(#ffffff21, #ffffff08 52%, #ffffff00), #1b252cb8; color: #fff; box-shadow: inset 0 1px 0 #ffffff2e, inset 0 -1px 0 #00000059, 0 1px 2px #00000080, 0 5px 16px #00000070; -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6); font-family: var(--display); text-align: left; transition: width .22s var(--ease), opacity .2s var(--ease); }
+#minimap:active:not(:disabled) { transform: none; }
+#mmArt { display: block; width: 100%; aspect-ratio: 3 / 5; border-radius: 7px; background: #16291fa6; overflow: hidden; }
+#mmArt svg { display: block; width: 100%; height: 100%; }
+.mm-head, .mm-foot { display: none; padding: 2px 4px 0; font-size: 12px; font-weight: 700; letter-spacing: .8px; line-height: 1.15; text-transform: uppercase; white-space: nowrap; }
+.mm-head b { display: block; font-size: 15px; font-weight: 800; }
+.mm-foot { padding: 0 4px 2px; color: var(--mint); }
+#minimap.big { width: 150px; }
+#minimap.big .mm-head, #minimap.big .mm-foot { display: block; }
+#minimap.ghost { opacity: .16; }
+body:not([data-phase='aim']):not([data-phase='windup']) #minimap, #hud.equipment-open #minimap, #hud:has(#btnUtilities[aria-expanded='true']) #minimap { visibility: hidden; opacity: 0; pointer-events: none; }
+.mm-fair { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: .92; }
+.mm-water { opacity: .95; }
+.mm-ob { fill: #ff6d6838; stroke: #ff9275; stroke-width: .7; stroke-dasharray: 2 1.4; }
+.mm-c1 { fill: none; stroke: #ffffffb8; stroke-width: .5; stroke-dasharray: 1.3 1.3; }
+.mm-aim { stroke: var(--mint); stroke-width: 1.1; stroke-dasharray: 2.4 1.7; stroke-linecap: round; }
+.mm-land { fill: #12181c8c; stroke: var(--mint); stroke-width: 1.1; }
+.mm-tee { fill: #fff; }
+.mm-pin { fill: #ffd23f; stroke: #12181c; stroke-width: .8; }
+.mm-lie { stroke: #fff; stroke-width: .9; }
+.mm-drop { fill: none; stroke: #fff; stroke-width: .7; }
+.mm-mando { fill: #ffd23f; stroke: #ffd23f; stroke-width: .8; stroke-linejoin: round; }
+@media (min-width: 900px) { #minimap { right: 24px; top: calc(78px + var(--sat)); width: 84px; } #minimap.big { width: 190px; } }
+@media (orientation: portrait) and (min-width: 900px) { #minimap { top: calc(140px + var(--sat)); } }
+/* a phone on its side: the left column under the score plate and its wind strip is open sky and trees (the athlete stands right) */
+@media (pointer: coarse) and (min-aspect-ratio: 6/5) and (max-height: 520px) {
+  #minimap { right: auto; left: 12px; top: calc(var(--plate-y, calc(84px + var(--sat))) + 28px); width: 58px; }
+  #minimap.big { width: clamp(58px, calc((100dvh - 262px) * .6 + 8px), 150px); }   /* as tall as the gap down to the aim legend allows */
+}
+
+/* Settings > HUD text: Large. The words a player reads mid-throw step up a size; the plates grow with them. */
+body.hud-large #hud #holeInfo, body.hud-large #hud #throwNo { font-size: 13.5px; }
+body.hud-large #hud #playerName { font-size: 24px; }
+body.hud-large #hud #toPar { font-size: 22px; }
+body.hud-large #hud #top { width: 200px; }
+body.hud-large #hud #conditions b { font-size: 13.5px; }
+body.hud-large #hud .equipment-copy b { font-size: 15px; } body.hud-large #hud .equipment-copy small { font-size: 10.5px; } body.hud-large #hud .equipment-summary > button { width: 124px; }
+body.hud-large #hud #waiting { font-size: 14px; }
+body.hud-large #pin b, body.hud-large #landTag b { font-size: 17px; } body.hud-large #landTag small { font-size: 13px; }
+body.hud-large #hud #shotPlan b { font-size: 19px; } body.hud-large #hud #shotPlan small, body.hud-large #hud #shotPlan > span { font-size: 12.5px; }
+/* Settings > Motion: Reduced. The screen stops moving; main.js skips the flyover, the dissolve and the confetti. */
+body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+
+@media (max-width: 799px) and (orientation: landscape) {   /* a small phone on its side: two columns, five rows a side */
+  .set-group:nth-child(1) { grid-area: 1 / 1; } .set-group:nth-child(2) { grid-area: 1 / 2; } .set-group:nth-child(3) { grid-area: 2 / 1 / span 2; } .set-group:nth-child(4) { grid-area: 2 / 2; } .set-group:nth-child(5) { grid-area: 3 / 2; }
+  .set-grid { gap: 5px 20px; } .set-group h3 { margin: 0; } .set-row { min-height: 35px; padding: 1px 0; } .set-row .seg button { min-width: 56px; min-height: 30px; padding: 4px 10px; } .set-row > button, .set-confirm button { min-height: 32px; padding: 4px 12px; } #settings .sheet-close { min-height: 36px; }
+  .career-stats { grid-template-columns: minmax(0, 1fr) 178px; gap: 14px; } .career-stats .sl-grid { column-gap: 14px; } .sl { grid-template-columns: minmax(0, 1fr) auto 34px; }
+  .career-heads { gap: 14px; } .career-heads small { font-size: 10px; letter-spacing: 1px; } .sheet-close { min-width: 78px; }
+  .badge-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rd { grid-template-columns: 48px minmax(0, 1fr) auto; } .rd-nums { display: none; }
+}
+@media (max-width: 700px) and (orientation: portrait) {   /* upright phones: one column, and the sheets take the screen's width */
+  .course-grid, .set-grid, .career-stats, .badge-grid { grid-template-columns: minmax(0, 1fr); }
+  .sheet-head { flex-wrap: wrap; gap: 10px 14px; }
+  .career-heads { order: 3; flex-basis: 100%; justify-content: space-between; gap: 10px; margin: 0; }
+  .career-heads div { align-items: flex-start; }
+  .career-heads b { font-size: 25px; }
+  .tabs button { flex: 1; padding: 6px 4px 7px; font-size: 14px; letter-spacing: .8px; }
+  .cc-row { grid-template-columns: minmax(0, 1fr) auto; } .cc-name { grid-column: 1 / -1; }
+  .rd { grid-template-columns: 48px minmax(0, 1fr) auto; } .rd-nums { display: none; }
+  .score-tabs .eyebrow { display: none !important; }
+  #scoreTabs { flex: 1; margin: 0; } #scoreTabs button { padding: 7px 4px 5px; letter-spacing: 1px; }
+  #score .panel:has(#scoreTabs:not(.hidden)) h2 { border-radius: 0; }
+  .hl b { font-size: 28px; } .hl { padding: 8px 9px 7px; }
+}
+@media (max-width: 560px) { .sl-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; } .set-row .seg button { min-width: 54px; } }
+@media (max-height: 520px) and (min-aspect-ratio: 5/4) {   /* a phone on its side: every sheet on one screen */
+  .round-setup { gap: 6px; padding: 5px 8px 6px; } .round-setup .f { gap: 3px; font-size: 10px; } .round-setup .seg button { min-height: 28px; padding: 3px 6px; }
+  .hub-link { min-height: 40px; padding: 4px 10px; } .hl-copy b { font-size: 15px; }
+  .overlay.sheet { padding-top: calc(10px + var(--sat)); padding-bottom: calc(10px + var(--sab)); }
+  .overlay.sheet .panel { gap: 7px; padding: 10px 14px 12px; }
+  .sheet-head h2 { font-size: 26px; margin: 0; } .sheet-close { min-height: 40px; }
+  .tabs button { min-height: 34px; padding: 4px 14px 5px; }
+  .course-card { padding: 8px 10px 8px 12px; } .course-card .cinfo b { font-size: 21px; margin: 1px 0 3px; } .cc-strip { margin-top: 6px; } .course-card .cinfo .muted { display: none; }   /* the tag line says it; four cards on one screen */
+  .career-heads b { font-size: 24px; } .sl-grid { gap: 7px 24px; } .mix { margin-top: 10px; } .rec { padding: 4px 0 3px; } .rec b { font-size: 16px; }
+  .cc-row { padding: 6px 4px; } .rd { padding: 5px 4px; } .badge-grid { gap: 2px 14px; } .badge-tile .medal { width: 30px; height: 30px; padding: 5px; }
+  .set-row { min-height: 40px; padding: 3px 0; } .set-row .seg button { min-height: 32px; }
+  #scoreTabs button { min-height: 30px; padding: 5px 12px 3px; font-size: 12px; }
+  .score-pane { padding-top: 9px; } #score .sl-grid { gap: 6px 24px; } #score .sl b { font-size: 18px; } .sl-legend { margin-top: 8px; }
+  .hl b { font-size: 30px; } .hl-badges { margin-top: 8px; }
+}
+@media (max-height: 380px) and (min-aspect-ratio: 5/4) { .hub-link { min-height: 36px; padding: 2px 10px; } .round-setup { padding: 4px 8px 5px; } }
+/* ==== end ui ==== */
