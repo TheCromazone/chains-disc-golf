@@ -615,6 +615,9 @@ export function createGLTFCharacter(avatar) {
   const handed = name => lefty && actions.has(name + '_left') ? name + '_left' : name;
   const mixer = new THREE.AnimationMixer(actor);
   const actions = new Map(src.animations.map(c => [c.name, mixer.clipAction(c)]));
+  // setPutt (main.js setupTurn, src/putt-style.js): the clip a 'putt' is made with from this lie; every way in (setThrow, the grip's
+  // releaseFrame, snap's aim) asks for 'putt' and gets the style, so the stance, the grip and the stroke agree
+  let puttAs = 'putt'; const styled = t => t === 'putt' && actions.has(puttAs) ? puttAs : t;
   let phase = null, fadeFor = .22, throwType = handed('backhand'), active = null, time = idlePhase() * 8, mood = null, previous = null, blend = 1, frameDt = 0, locomotion = null;
   // Aim stance. main.js steers faceDir every frame for the player lining up a throw and for the menu hero; only the player
   // also grips the disc for a throw (holdDisc asks releaseFrame for the selected type), so two steered frames plus a grip
@@ -622,7 +625,7 @@ export function createGLTFCharacter(avatar) {
   // The menu hero, whose disc holdDisc carries outside any throw (carry()), gets the cover-shot pose instead; bystanders,
   // who hold no visible disc, keep the relaxed idle clip rather than raising an empty hand. ponytail: inferred rather than
   // a setStance() call because main.js is shared; add the call if a second consumer needs the state.
-  let aimHit = false, aimFrames = 0, gripHit = false, grips = 0, carryHit = false, carries = 0, readyW = 0, heroW = 0, aimType = 'backhand', clapFor = 0, clapW = 0, dismayW = 0, snapN = 0;
+  let aimHit = false, aimFrames = 0, gripHit = false, grips = 0, carryHit = false, carries = 0, readyW = 0, heroW = 0, aimType = 'backhand', clapFor = 0, clapW = 0, dismayW = 0, dismayT = 9, snapN = 0;
   // The mixer writes a bone only when its sampled value differs from the last one it wrote (PropertyMixer.apply), so while a
   // swipe holds still every bone keeps last frame's overlays and the overlays land on top of them again: the backhand's
   // quarter-turn forearm roll spun the hand 90° a frame late in the windup, the gaze and the leg scale crept. Each update
@@ -667,7 +670,7 @@ export function createGLTFCharacter(avatar) {
     // disc would sit on it like a tray; rolling the forearm a quarter turn puts the palm against the rim with the thumb on
     // top. The clip's release hand is already thumb-up with the palm trailing, so the roll unwinds through the pull. The set-up
     // stance carries its own forearm (and the grip morph), so the roll grows only as the clip takes over. Cosmetic: the socket ignores roll.
-    const family = phase === null ? aimType : throwType, k = phase === null ? 0 : family.startsWith('xstep') ? smooth(.45, .95, phase) : (1 - cw) * (phase < .45 ? 1 : phase < .6 ? 1 - (phase - .45) / .15 : 0);   // the x-step rolls it in as the arm goes back, so the drive takes over at .35 with it in place
+    const family = phase === null ? aimType : throwType, k = phase === null ? 0 : family.startsWith('xstep') ? smooth(.45, .95, phase) : (1 - cw) * (phase < .5 ? 1 : phase < .62 ? 1 - (phase - .5) / .12 : 0);   // the x-step rolls it in as the arm goes back, so the drive takes over at .35 with it in place; it unwinds with the pull, which starts after the reach-back's peak (.475)
     if (k > 0 && /^(backhand|xstep)/.test(family)) { forearm.quaternion.multiply(_q.setFromAxisAngle(UP, (lefty ? -1 : 1) * k * Math.PI / 2)); group.updateMatrixWorld(true); }
     placeSocket();
   }
@@ -748,7 +751,7 @@ export function createGLTFCharacter(avatar) {
   // family holds the rim in the palm with the plate level across the body (palm side of the wrist, thumb on top, fingers
   // curled under), everything else pinches the rim beyond the fingertips.
   function releaseFrame(t) {
-    const name = actions.has(handed(t)) ? handed(t) : handed('backhand');
+    t = styled(t); const name = actions.has(handed(t)) ? handed(t) : handed('backhand');
     if (phase === null) { aimType = t; gripHit = true; }
     if (frames.has(name)) return frames.get(name);
     const action = actions.get(name); if (!action) return null;
@@ -771,7 +774,7 @@ export function createGLTFCharacter(avatar) {
   const api = {
     group, hand, elbow: forearm, joints, avatar, source: 'glb', lod, releaseFrame, headY: (spec.eyeY || headC[1]) * tall, clips: [...actions.keys()], faceParts: {},   // lod: wears the low-detail body (main.js swaps it once the full one lands)
     setFace(value) { body.setPalette(value); gripSkin(value); hairShow(value); headwear.setFace(value); },
-    setThrow(t) { throwType = actions.has(handed(t)) ? handed(t) : handed('backhand'); }, setPhase(p) { if (p === null || phase === null) kept = false; fadeFor = p === null && phase >= .95 && /^putt/.test(throwType) ? PUTT_RELAX : .22; phase = p; if (p !== null) mood = null; },
+    setPutt(style) { puttAs = style; }, setThrow(t) { t = styled(t); throwType = actions.has(handed(t)) ? handed(t) : handed('backhand'); }, setPhase(p) { if (p === null || phase === null) kept = false; fadeFor = p === null && phase >= .95 && /^putt/.test(throwType) ? PUTT_RELAX : .22; phase = p; if (p !== null) mood = null; },
     // the end of a throw: move the athlete to where the follow-through left him (the travel becomes the group's position), so
     // the idle that follows starts there instead of sliding back to the lie
     keepTravel() { if (phase === null || kept) return; group.updateMatrixWorld(true); const a = joints.root.getWorldPosition(new THREE.Vector3()); joints.root.position.x = rootRestX; joints.root.position.z = rootRestZ; group.updateMatrixWorld(true); const b = joints.root.getWorldPosition(new THREE.Vector3()); group.position.x += a.x - b.x; group.position.z += a.z - b.z; kept = true; },
@@ -784,9 +787,11 @@ export function createGLTFCharacter(avatar) {
     // once. The aim stance used to cross-fade in over ~.3 s after the cut, both feet skating 30-40 cm across the tee into it at
     // every turn's start. aim: the throw he lines up there; the stance shows on the very next frame instead of once faceDir and
     // holdDisc have asked for it (aiming, below), which left one frame of idle after the cut and a 1 m snap of the wrist on the next
-    snap(aim = null) { snapN = 6; motion.snap(); if (aim) { aimHit = gripHit = true; aimFrames = grips = 1; aimType = aim; } },
+    snap(aim = null) { snapN = 6; motion.snap(); if (aim) { aimHit = gripHit = true; aimFrames = grips = 1; aimType = styled(aim); } },
     lookAt: value => motion.lookAt(value),
-    react(kind) { if (kind === 'clap') { clapFor = 2.6; return; } mood = { name: handed(kind), t: 0 }; phase = null; },
+    // the result's reaction: celebrate / slump are clips; a par ('idle') is a short clap of his own, a chain-out or lip-out
+    // ('dismay') the hands going to the head without the slump under them; 'clap' is the gallery's
+    react(kind) { if (kind === 'clap') { clapFor = 2.6; return; } if (kind === 'dismay') { dismayT = 0; return; } if (kind === 'idle') { clapFor = 1.5; mood = null; phase = null; return; } mood = { name: handed(kind), t: 0 }; phase = null; },
     play(name) { if (actions.has(name)) { locomotion = name; phase = null; mood = null; time = 0; } },
     update(dt) {
       frameDt = dt; time += dt; aimFrames = aimHit ? aimFrames + 1 : 0; aimHit = false; grips = gripHit ? grips + 1 : 0; gripHit = false; carries = carryHit ? carries + 1 : 0; carryHit = false;
@@ -805,7 +810,8 @@ export function createGLTFCharacter(avatar) {
       const fade = snapN > 0 ? 1e3 : dt; if (snapN > 0) snapN--;   // just placed (snap()): the stance he takes there shows at once
       readyW = aiming ? Math.min(1, readyW + fade / .22) : runUp() ? 0 : phase !== null && phase <= .5 ? readyW : Math.max(0, readyW - fade / .22);
       heroW = name?.startsWith('idle') && !locomotion && !aiming && carries >= 1 ? Math.min(1, heroW + fade / .35) : Math.max(0, heroW - fade / .35);
-      dismayW = mood?.name.startsWith('slump') ? smooth(0, .28, mood.t) * (1 - smooth(1.15, 1.7, mood.t)) : 0;
+      dismayT += dt; const rue = t => smooth(0, .28, t) * (1 - smooth(1.15, 1.7, t));
+      dismayW = mood?.name.startsWith('slump') ? rue(mood.t) : phase === null && !mood ? rue(dismayT) : 0;
       clapFor = Math.max(0, clapFor - dt); clapW = clapFor > 0 && phase === null && !mood && !aiming ? Math.min(1, clapW + dt / .25) : Math.max(0, clapW - dt / .3);
       // the disc hand hooks round the rim while it holds one (a bystander's hands hang open) and lets go just after release;
       // the free hand keeps half the curl (straight scanned fingers, and a third of the curl, read as a flat paddle; the female scan's mitten shards past a third). In the set-up the

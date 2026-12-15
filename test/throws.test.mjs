@@ -34,7 +34,11 @@ for (const id of ['backhand', 'forehand', 'putt']) {
   assert(r.handR[2] < -.2, `${id} releases ahead of the body (${r.handR[2].toFixed(2)} m)`);
 }
 // (the full coil is .30 since g18 c2: the hips open with the arm trailing from .35, and the disc is in at the chest by .45)
-{ const r = fk(poseAt(K.backhand, .30)); assert(r.handR[1] > 1.05 && r.handR[2] > .45, `backhand reach-back peaks behind at chest height (${r.handR.map(v => v.toFixed(2))})`); }
+// (...and .475 since the Fable pass: the footage's reach-back peaks AFTER the front foot plants at .40, ~.13 s before the release.
+// The disc is already back at chest height at .30, as the tee's coil has it; it is furthest behind the hips at the peak.)
+{ const r = fk(poseAt(K.backhand, .30)); assert(r.handR[1] > 1.05 && r.handR[2] > .45, `backhand reach-back is behind at chest height from the coil (${r.handR.map(v => v.toFixed(2))})`);
+  const behind = t => { const f = fk(poseAt(K.backhand, t)); return f.handR[2] - f.W.root.p[2]; }, peak = behind(.475);
+  assert(fk(poseAt(K.backhand, .475)).handR[1] > 1.0 && peak > .5 && peak > behind(.40) && peak > behind(.53), `backhand reach-back peaks behind at chest height after the plant (${behind(.40).toFixed(2)} ${peak.toFixed(2)} ${behind(.53).toFixed(2)})`); }
 console.log('Releases at chest height; the reach-back peaks straight back.');
 
 // 4. Travel is smooth: no step of more than 4 cm between 1% phase samples (the root never teleports between keys).
