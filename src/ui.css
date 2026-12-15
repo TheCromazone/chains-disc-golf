@@ -886,3 +886,83 @@ body.gfx-lost::after { content: 'Restoring graphics…'; position: fixed; left: 
   .wr-actions > * { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .wr-card.new, .wr-card.pop .wr-pill, .wr-card.pop .wr-badge, .wr-round.changed, #btnLobbyStart.armed { animation: none; } }
+
+/* ==== play ==== */
+/* The disc picker with a bag of eight: two rows of four over the disc chip (the right thumb), each chip the mould's name
+   and its four numbers; the foot says what the disc in hand is for and what the caddie would throw. The caddie's chip
+   carries a small mint corner. */
+#discRow { width: min(100%, 372px); }
+#discRow button { min-height: 46px; padding: 5px 2px 4px; gap: 2px 5px; align-content: center; }
+#discRow button b { font-weight: 800; letter-spacing: .2px; white-space: nowrap; }
+#discRow button .muted { font-size: 10px; letter-spacing: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#discRow button.caddie::after { content: ''; position: absolute; top: 0; right: 0; width: 11px; height: 11px; border-radius: 0 7px 0 0; background: var(--mint); clip-path: polygon(0 0, 100% 0, 100% 100%); }
+#discRow button.caddie.on::after { background: var(--black); }
+#discInfo { grid-column: 1 / -1; display: grid; gap: 1px; margin: 0; padding: 4px 6px 2px; border-top: 1px solid #ffffff1f; font-size: 11.5px; line-height: 1.3; color: #ffffffc7; }
+#discInfo b { font-family: var(--display); font-size: 13px; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; color: #fff; }
+#discInfo em { font-style: normal; font-weight: 700; color: var(--mint); }
+#discInfo em:empty { display: none; }
+.equipment-summary > #btnDiscPicker .equipment-copy small { letter-spacing: .2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The caddie's line on the shot plan card, and "plays like" after the real distance (the plate's strip and the pin's tag)
+   while aiming; play-ui.js sets data-plays only when the hill or the wind move the distance by 3 m. */
+#planCaddie { display: block; max-width: 230px; margin-top: 3px; padding-top: 3px; border-top: 1px solid #ffffff24; color: #e6efec; font-size: 11px; font-style: normal; font-weight: 650; line-height: 1.25; }
+#planCaddie:empty { display: none; }
+body[data-phase='aim'] #dist[data-plays]::after { content: ' · plays ' attr(data-plays); font-weight: 700; }
+body[data-phase='aim'] #pinDist[data-plays]::after { content: 'plays ' attr(data-plays); margin-left: 7px; padding-left: 7px; border-left: 1px solid #ffffff59; color: var(--mint); font-size: .8em; }
+/* The throw card: a broadcast plate of the throw's numbers, 2.5 s once the disc is down. Dark HUD glass like the other
+   plates. data-slot is where it stands: play-ui.js takes the first place clear of the disc, the basket and the verdict. */
+#throwStats { position: absolute; z-index: 2; left: 50%; top: calc(132px + var(--sat)); translate: -50% 0; width: max-content; max-width: calc(100% - 24px); padding: 7px 13px 8px; border: 1px solid #ffffff42; border-top-color: #ffffff70; border-radius: 12px; color: #fff; font-family: var(--display); pointer-events: none; opacity: 0; transform: translateY(8px); transition: opacity .22s var(--ease), transform .22s var(--ease); background: linear-gradient(#ffffff21, #ffffff08 52%, #ffffff00), #1b252cb8; box-shadow: inset 0 1px 0 #ffffff2e, inset 0 -1px 0 #00000059, 0 1px 2px #00000080, 0 5px 16px #00000070; backdrop-filter: blur(14px) saturate(1.6); -webkit-backdrop-filter: blur(14px) saturate(1.6); }
+#throwStats.show { opacity: 1; transform: none; }
+body:not([data-phase='result']) #throwStats { opacity: 0; }
+#throwStats[data-slot='low'] { left: auto; top: auto; right: calc(12px + var(--sar)); bottom: calc(14px + var(--sab)); translate: none; }
+#throwStats[data-slot='side'] { left: auto; top: 46%; right: calc(12px + var(--sar)); translate: 0 -50%; }
+.ts-head { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; font-size: 13px; font-weight: 800; letter-spacing: .9px; line-height: 1; text-transform: uppercase; }
+.ts-head .dot { width: 10px; height: 10px; }
+.ts-head em { margin-left: auto; padding: 3px 9px 2px; border-radius: 3px; background: var(--mint); color: var(--black); font-style: normal; letter-spacing: .7px; }
+.ts-cells { display: flex; }
+.ts-cells span { display: flex; flex-direction: column; gap: 1px; min-width: 54px; padding: 0 11px; border-left: 1px solid #ffffff29; }
+.ts-cells span:first-child { padding-left: 0; border-left: 0; } .ts-cells span:last-child { padding-right: 0; min-width: 0; }
+.ts-cells small { font-size: 9.5px; font-weight: 700; letter-spacing: 1.2px; line-height: 1; text-transform: uppercase; color: #c9d6d2; }
+.ts-cells b { font-size: 22px; font-weight: 800; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ts-cells b i { margin-left: 3px; font-size: 11px; font-style: normal; font-weight: 700; letter-spacing: .4px; color: var(--mint); }
+@media (max-width: 430px) { .ts-cells span { min-width: 0; padding: 0 8px; } .ts-cells b { font-size: 19px; } }
+@media (max-height: 520px) and (min-aspect-ratio: 5/4) {   /* a phone on its side: along the top, right of the score plate */
+  #throwStats { left: calc(var(--plate-x, 12px) + var(--plate-w, 160px) + 22px); top: calc(10px + var(--sat)); translate: none; padding: 6px 12px 7px; }
+  #throwStats[data-slot='low'] { left: auto; top: auto; } #throwStats[data-slot='side'] { left: auto; top: 46%; }
+  .ts-cells b { font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) { #throwStats { transition: none; transform: none; } }
+/* The Bag screen: the whole rack as cards, the eight in the bag ringed and ticked. Each card: the flight from above on a
+   dark chart (full power in the disc's colour, dashed at 70%), the four numbers, one line on when to throw it. */
+#bag .panel { width: min(880px, 100%); gap: 8px; }
+.bag-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.bag-head h2 { margin: 2px 0 0; }
+#bagCount { margin-left: 6px; font-size: .62em; color: var(--accent); font-variant-numeric: tabular-nums; }
+.bag-head button { min-width: 104px; }
+#bagNote { margin: 0; font-size: 13px; }
+#bagNote.full { color: #a3241b; font-weight: 700; animation: bag-full .32s var(--ease); }
+.bag-card.full { animation: bag-full .32s var(--ease); }
+@keyframes bag-full { 30% { transform: translateX(5px); } 65% { transform: translateX(-3px); } }
+#bagList { display: grid; grid-template-columns: repeat(auto-fill, minmax(244px, 1fr)); gap: 8px; }
+.bag-card { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 10px; align-items: start; justify-content: stretch; min-height: 0; padding: 8px 10px 8px 8px; border-radius: 14px; text-align: left; font-weight: 500; color: var(--text); }
+.bag-card.on { color: var(--text); border-color: var(--accent); background: #e9f9ffd9; box-shadow: 0 0 0 1px var(--accent), 0 3px 9px #17496918; }
+.bag-card:not(.on) .bag-copy, .bag-card:not(.on) .bag-chart { opacity: .74; }
+.bag-chart { width: 54px; height: 126px; border-radius: 8px; background: var(--ink); box-shadow: inset 0 1px 4px #0008; }
+.bag-chart path { fill: none; vector-effect: non-scaling-stroke; }
+.bag-chart .grid { stroke: #ffffff2b; stroke-width: 1; }
+.bag-chart .axis { stroke: #ffffff47; stroke-width: 1; stroke-dasharray: 2 3; }
+.bag-chart .soft { stroke: #ffffff99; stroke-width: 1.2; stroke-dasharray: 3 3; }
+.bag-chart .line { stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.bag-chart text { fill: #ffffff99; font: 700 8.5px var(--display); letter-spacing: .3px; }
+.bag-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding-right: 20px; }
+.bag-copy > small { font-size: 10px; font-weight: 700; letter-spacing: .9px; text-transform: uppercase; color: var(--accent); }
+.bag-copy > b { display: flex; align-items: center; gap: 6px; font-family: var(--display); font-size: 21px; font-weight: 800; letter-spacing: .4px; line-height: 1; }
+.bag-nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 2px -20px 2px 0; }
+.bag-nums i { display: flex; flex-direction: column; align-items: center; padding: 3px 0 2px; border-radius: 6px; background: #12374e12; font-size: 8.5px; font-style: normal; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+.bag-nums b { font-family: var(--display); font-size: 18px; font-weight: 800; line-height: 1; color: var(--text); font-variant-numeric: tabular-nums; }
+.bag-copy em { margin-right: -20px; font-size: 11.5px; font-style: normal; line-height: 1.3; color: var(--muted); }
+.bag-in { position: absolute; top: 7px; right: 8px; display: grid; place-items: center; width: 20px; height: 20px; border: 1.5px dashed #12374e59; border-radius: 50%; color: transparent; }
+.bag-in .icon { width: 13px; height: 13px; stroke-width: 3; }
+.bag-card.on .bag-in { border: 0; background: var(--accent); color: #fff; }
+@media (max-height: 520px) and (min-aspect-ratio: 5/4) { #bag.overlay { padding-top: calc(8px + var(--sat)); padding-bottom: calc(8px + var(--sab)); } #bag .panel { padding: 12px 14px; } .bag-head h2 { font-size: 26px; } .bag-head .eyebrow { display: none; } }
+@media (prefers-reduced-motion: reduce) { #bagNote.full, .bag-card.full { animation: none; } }
+/* ==== end play ==== */

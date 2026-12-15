@@ -55,7 +55,8 @@
   <div id="power"><i class="power-target" aria-hidden="true"></i><div id="powerFill"></div></div>
   <div id="powerLabel">POWER</div>
   <div id="releaseTag" aria-hidden="true"></div>
-  <div id="shotPlan" aria-label="Estimated shot"><small id="planLabel">OPEN FLIGHT · 72% POWER</small><b id="planRange"></b><span id="planSurface"></span></div>
+  <div id="shotPlan" aria-label="Estimated shot"><small id="planLabel">OPEN FLIGHT · 72% POWER</small><b id="planRange"></b><span id="planSurface"></span><em id="planCaddie"></em></div>
+  <div id="throwStats" aria-hidden="true"></div>
   <div id="utilities">
     <button id="btnMute" class="sound-toggle" title="Mute sound" aria-label="Mute sound" aria-pressed="false"><span class="sound-icons"><span class="sound-on" data-icon="sound"></span><span class="sound-off" data-icon="mute"></span></span></button>
     <button id="btnUtilities" aria-label="Course tools" aria-expanded="false" aria-controls="sideBtns"><span data-icon="menu"></span></button>
@@ -89,7 +90,9 @@
 <div id="menu" class="overlay hub">
   <div class="hub-top">
     <div class="hub-brand"><a id="hostHome" class="host-home hidden" href="../"><span data-icon="back"></span><span>Back to <b id="hostName">Huck Yeah</b></span></a><div class="brand"><small id="brandSmall">DISC GOLF CLUB</small>Chains</div></div>
-    <div class="hub-tools"><button class="pcard" id="btnLocker" title="Locker room" aria-label="Locker room"><i class="sw" id="hubSwatch"><span data-icon="jersey"></span></i><div><b id="hubName">You</b><span class="muted">Locker</span></div></button><button id="btnHubSound" class="sound-toggle hub-sound" title="Mute sound" aria-label="Mute sound" aria-pressed="false"><span class="sound-icons"><span class="sound-on" data-icon="sound"></span><span class="sound-off" data-icon="mute"></span></span></button><button id="btnHelp" class="hub-sound" title="Field guide &amp; rules" aria-label="Field guide and rules"><span data-icon="help"></span></button></div>
+    <div class="hub-tools"><button class="pcard" id="btnLocker" title="Locker room" aria-label="Locker room"><i class="sw" id="hubSwatch"><span data-icon="jersey"></span></i><div><b id="hubName">You</b><span class="muted">Locker</span></div></button><button id="btnHubSound" class="sound-toggle hub-sound" title="Mute sound" aria-label="Mute sound" aria-pressed="false"><span class="sound-icons"><span class="sound-on" data-icon="sound"></span><span class="sound-off" data-icon="mute"></span></span></button><button id="btnHelp" class="hub-sound" title="Field guide &amp; rules" aria-label="Field guide and rules"><span data-icon="help"></span></button>
+      <button id="btnBag" class="hub-sound" title="Your bag" aria-label="Your bag: choose your discs"><span data-icon="disc"></span></button>
+    </div>
   </div>
   <!-- One hero (Play), two modes, the course, and the round's options folded away: the sheet stays a title screen, not a form. -->
   <div class="panel stack hub-main">
@@ -123,6 +126,15 @@
     <label class="f">Name<input id="avName" maxlength="14" placeholder="Your name"></label>
     <div id="avOpts" class="stack"></div>
     <button class="big primary" id="btnLockerDone"><span data-icon="check"></span><span>Ready to play</span></button>
+  </div>
+</div>
+
+<!-- play: the bag (src/play-ui.js openBag fills #bagList from physics.js DISCS) -->
+<div id="bag" class="overlay hidden">
+  <div class="panel stack">
+    <div class="bag-head"><div><div class="eyebrow"><span data-icon="disc"></span>Eight slots</div><h2>Your bag <span id="bagCount">8/8</span></h2></div><button class="primary" id="btnBagDone"><span data-icon="check"></span><span>Done</span></button></div>
+    <p id="bagNote" class="muted" role="status"></p>
+    <div id="bagList"></div>
   </div>
 </div>
 

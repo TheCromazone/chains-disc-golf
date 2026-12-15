@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { buildCourse, makeRng, COURSES, courseById, courseLayout } from './course.js';
-import { DISCS, THROWS, discById, launch, step, DT, isDone, resultOf, simulate, speedFor, releasePos } from './physics.js';
+import { DISCS, THROWS, discById, launch, step, DT, isDone, resultOf, simulate, speedFor, releasePos, makeGusts, gustPeak } from './physics.js';
+import { loadBag, saveBag, caddie, puttDisc } from './bag.js';
+import { throwStats } from './throw-stats.js';
+import * as playUI from './play-ui.js';
 import { createCharacter, DEFAULT_AVATAR, AVATAR_OPTIONS, randomAvatar } from './player.js';
 import { SHADOW_ONLY } from './gltf-player.js';
 import { loadManifest, asset } from './assets.js';
@@ -11,7 +14,7 @@ import { createPuffs } from './puffs.js';
 import { createCelebration } from './celebration.js';
 import { createWindFx } from './wind.js';
 import { createShotGuide } from './shot-guide.js';
-import { suggestPower, basketLine, puttPower } from './shot-planning.js';
+import { suggestPower, basketLine, puttPower, playsLike } from './shot-planning.js';
 import { createFlightTrail } from './flight-trail.js';
 import { createTemporal, ATHLETE_STENCIL, HAND_STENCIL } from './temporal.js';
 import { createAimLine, createAimChevrons } from './aim-line.js';
@@ -94,6 +97,7 @@ const G = {
 };
 try { const saved=JSON.parse(localStorage.getItem('chains.avatar') || '{}');Object.assign(G.avatar,saved);if(saved.glasses==null&&saved.shades)G.avatar.glasses='sport'; G.courseId = localStorage.getItem('chains.course') || 'pine'; } catch { /* private mode */ }
 const saveLocal = (k, v) => { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* ignore */ } };
+G.bag = loadBag();   // play: the eight discs carried (bag.js; localStorage chains.bag)
 const strHash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
 // ---------- renderer / scene ----------
@@ -406,6 +410,7 @@ function startHole() {
   const h = holes[G.holeIdx]; course.setHole(G.holeIdx);
   const rng = makeRng(G.seed * 31 + G.holeIdx * 7 + 1);
   const ws = rng() * 3.5 * course.def.wind, wa = rng() * Math.PI * 2; world.wind = [Math.cos(wa) * ws, Math.sin(wa) * ws];
+  world.gust = .2 + .3 * rng();   // play: the hole's gustiness (physics.js makeGusts); runSim seeds each throw's gusts
   const d = [h.basket[0] - h.tee[0], h.basket[1] - h.tee[1]], L = Math.hypot(d[0], d[1]); d[0] /= L; d[1] /= L;
   G.players.forEach((p, i) => {
     p.strokes = 0; p.done = false; p.lie = [h.tee[0], h.teeY, h.tee[1]]; p.lieDist = h.len; p.marker.visible = false;
@@ -423,7 +428,7 @@ function startHole() {
 }
 function updateWindHud() {
   const [wx, wz] = world.wind, ws = Math.hypot(wx, wz);
-  UI.setHud({ windText: ws < 0.3 ? 'calm' : `${ws.toFixed(1)} m/s`, windDeg: (Math.atan2(wz, wx) - G.aim.yaw) * 180 / Math.PI - 90 });
+  UI.setHud({ windText: ws < 0.3 ? 'calm' : `${ws.toFixed(1)} m/s · gusts ${gustPeak(world.wind, world.gust).toFixed(1)}`, windDeg: (Math.atan2(wz, wx) - G.aim.yaw) * 180 / Math.PI - 90 });
 }
 function honorsOrder(hole = G.holeIdx) {   // best score on the previous hole tees first; a tie keeps that hole's own tee order
   const prev = hole - 1, before = prev >= 0 ? honorsOrder(prev) : G.players;
@@ -484,7 +489,8 @@ function setupTurn(idx) {
   parkOthers(idx);
   p.marker.position.set(lie[0], world.height(lie[0], lie[2]) + 0.04, lie[2]); p.marker.visible = p.strokes > 0;
   // sensible default club for the distance (players can change it)
-  if (dist > 62) { G.throwType = 'backhand'; G.discId = 'driver'; } else if (dist > 34) { G.throwType = 'backhand'; G.discId = 'fairway'; } else if (dist > 15) { G.throwType = 'backhand'; G.discId = 'mid'; } else { G.throwType = 'putt'; G.discId = 'putter'; }
+  { const own = !p.isBot && isMine(p), c = caddie({ dist, bag: own ? G.bag : undefined, wind: world.wind, dir: [Math.cos(G.aim.yaw), Math.sin(G.aim.yaw)], elev: holes[G.holeIdx].basketY - lie[1], rough: world.rough(lie[0], lie[2]) });   // play: the caddie's pick from the bag (bag.js)
+    G.throwType = c.throwType; G.discId = c.discId; playUI.setCaddie(own ? c : null); playUI.setPlaysLike(null); }
   UI.selectThrow(G.throwType); UI.selectDisc(G.discId); ensureDisc(p, G.discId); p.discMesh.visible = true;
   UI.setHud({ dist, circle: dist <= 10, playerName: p.name, throwNo: p.strokes === 0 ? 'Tee shot' : `Throw ${p.strokes + 1}`, elev: holes[G.holeIdx].basketY - lie[1], toPar: p.scores.reduce((s, v, i) => v == null ? s : s + v - holes[i].par, 0) });
   updateWindHud();
@@ -552,7 +558,7 @@ function doThrow(pi, o, sim = null) {
   p.char.setThrow(G.throwType); UI.setControlsEnabled(false); preview.visible = false;
 }
 function runSim(params) {
-  const s = launch({ ...params, disc: discById(params.discId) }, world.basket);
+  const s = launch({ ...params, disc: discById(params.discId), gusts: makeGusts(world.wind, world.gust, G.seed * 131 + G.holeIdx * 17 + (G.shotSeq + 1) * 7919) }, world.basket);   // play: this throw's gusts, from the hole and the throw's number (the caller takes ++G.shotSeq next)
   const traj = [], events = []; let i = 0, le = 0;
   const rnd = v => Math.round(v * 1000) / 1000;
   while (!isDone(s) && s.t < 25) {
@@ -694,6 +700,10 @@ function resolveThrow(pi, r, f = null) {
   if (cam.hold) { camera.updateMatrixWorld(); _v.copy(p.char.group.position).y += 1; const near = _v.distanceTo(camera.position) < 9; _v.project(camera); UI.verdictSide(near && _v.z < 1 && Math.abs(_v.x) < 1 ? (_v.x + 1) / 2 : null);   // a thrower standing in the held frame keeps the verdict off him (first: its side sets its width)
     _v.set(r.rest[0], r.rest[1], r.rest[2]).project(camera); UI.verdictAbove(_v.z < 1 && Math.abs(_v.x) < 1 ? (1 - _v.y) / 2 : null); }
   else UI.verdictAbove(null);
+  if (f?.params && f.traj?.length > 1) {   // play: the throw's numbers for the stats system, and the card for anything but a putt (clear of the disc and the basket)
+    G.lastThrow = throwStats(f); camera.updateMatrixWorld(); const b = world.basket, at = q => { _v.set(q[0], q[1], q[2]).project(camera); return _v.z < 1 ? [(_v.x + 1) / 2 * innerWidth, (1 - _v.y) / 2 * innerHeight] : null; };
+    if (f.params.throwType !== 'putt' && r.thrown > 8) playUI.showThrowStats(G.lastThrow, [at(r.rest), at([b.x, b.y, b.z]), at([b.x, b.y + .9, b.z]), at([b.x, b.y + 1.6, b.z])]);
+  }
   // the verdict holds 2.4 s, or until a tap (skipBeat): DGM is aiming again within a second of most landings
   const advance = () => { if (G.skipResult !== advance) return; G.skipResult = null; UI.obChoice(null); if (G.sessionId === session && G.holeIdx === hole && curP() === p && G.phase === 'result') { UI.fade(true); setTimeout(() => { if (G.sessionId === session && G.holeIdx === hole && G.phase === 'result') { nextTurn(); cam.snap = true; } UI.fade(false); }, 320); } };
   if (choose) UI.obChoice(() => { if (G.skipResult !== advance) return; p.lie = obFrom; p.lieDist = distToBasket(obFrom[0], obFrom[2]); p.marker.position.set(obFrom[0], world.height(obFrom[0], obFrom[2]) + .04, obFrom[2]); UI.setHud({ dist: p.lieDist }); advance(); }, advance);
@@ -815,7 +825,8 @@ function updatePreview() {
   // the ring, readout and power mark go away, so the player's swipe decides it. A drive's swiped ribbon stops at 70% of the
   // flight; a putt's (shot-planning.js basketLine) stops at the basket: idle it meets the chains, swiped it shows that power.
   const charging = G.phase === 'windup', assist = G.throwType !== 'putt' && curP().lieDist > 10, guided = assist && !charging;
-  if (G.previewPower == null) G.previewPower = assist ? suggestPower(gestureParams(.72, 0), previewWorld()) : puttPower(gestureParams(.72, 0), world);
+  if (G.previewPower == null) { G.previewPower = assist ? suggestPower(gestureParams(.72, 0), previewWorld()) : puttPower(gestureParams(.72, 0), world);
+    playUI.setPlaysLike(assist ? playsLike(gestureParams(G.previewPower, 0), world.wind, curP().lieDist, holes[G.holeIdx].basketY - curP().lie[1]) : null, curP().lieDist); }   // play: what the hill and the wind make this lie play like
   const pw = charging ? Math.max(.10, G.gesture.power) : G.previewPower;
   const o = gestureParams(pw, charging ? G.gesture.lateral : 0);
   const r = simulate(o, previewWorld(), { record: true, every: 6, maxT: 12 });
@@ -1503,9 +1514,10 @@ function frame(dt, rawDt, background) {
 function draw() { const still = taa.begin(renderer, camera, !post && !/^(windup|release|flight)$/.test(G.phase), G.throwType === 'putt'); if (post && postEnabled) post.render(still); else { renderer.render(scene, camera); if (still) taa.canvas(renderer); } taa.end(camera); }
 
 // ---------- HUD / menu wiring ----------
-function pickThrow(id) { if (G.phase !== 'aim') return; G.throwType = id; UI.selectThrow(id); if (id === 'putt') { G.discId = 'putter'; UI.selectDisc('putter'); ensureDisc(curP(), 'putter'); curP().discMesh.visible = true; } G.previewDirty = true; G.previewPower = null; sfx.click(); }
+function pickThrow(id) { if (G.phase !== 'aim') return; G.throwType = id; UI.selectThrow(id); if (id === 'putt' && discById(G.discId).cls !== 'putter') { const pd = puttDisc(G.bag); G.discId = pd; UI.selectDisc(pd); ensureDisc(curP(), pd); curP().discMesh.visible = true; } G.previewDirty = true; G.previewPower = null; sfx.click(); }
 function pickDisc(id) { if (G.phase !== 'aim') return; G.discId = id; ensureDisc(curP(), id); curP().discMesh.visible = true; UI.selectDisc(id); G.previewDirty = true; G.previewPower = null; sfx.click(); }
-UI.buildThrowButtons(pickThrow); UI.buildDiscChips(pickDisc);
+UI.buildThrowButtons(pickThrow); UI.buildDiscChips(pickDisc, G.bag);
+$('btnBag').onclick = () => { sfx.click(); playUI.openBag(G.bag, G.avatar.hand === 'left', bag => { G.bag = bag; saveBag(bag); UI.buildDiscChips(pickDisc, bag); }); };   // play: the bag screen (play-ui.js)
 $('btnTarget').onclick = () => { if (G.phase === 'aim') { const l = curP().lie; G.aim.yaw = Math.atan2(basketPos()[1] - l[2], basketPos()[0] - l[0]); G.aim.pitch = 0; G.previewDirty = true; G.previewPower = null; G.planDirty = false; sfx.click(); } };
 document.addEventListener('pointerdown', skipBeat);
 $('btnOverview').onclick = () => { if (G.phase !== 'aim') return; G.overview = !G.overview; $('btnOverview').classList.toggle('on', G.overview); $('btnOverview').setAttribute('aria-pressed', String(G.overview)); sfx.click(); };
@@ -1919,7 +1931,7 @@ const input = setupInput({ sceneEl: canvas, padEl: $('pad'), getThrow: () => G.t
   canAim: () => playable() && (G.phase === 'aim' || G.phase === 'windup'), canThrow: () => playable() && ['aim','windup'].includes(G.phase), onTrace: UI.gestureTrace,
   onShortcut(code) {
     unlock();
-    if (code.startsWith('Digit')) pickDisc(DISCS[+code.slice(-1) - 1].id);
+    if (code.startsWith('Digit')) { const id = G.bag[+code.slice(-1) - 1]; if (id) pickDisc(id); }
     else if (code === 'KeyQ' || code === 'KeyE') { const types = Object.keys(THROWS), i = types.indexOf(G.throwType); pickThrow(types[(i + (code === 'KeyQ' ? -1 : 1) + types.length) % types.length]); }
     else $({ KeyT: 'btnTarget', KeyO: 'btnOverview', KeyM: 'btnMute' }[code])?.click();
   }

@@ -5,13 +5,23 @@
 const RHO = 1.225, AREA = 0.0346, MASS = 0.175, G = 9.81, R_DISC = 0.105;
 export const DT = 1 / 240;
 
+// The moulds a player can bag (bag.js picks eight). Original names; the numbers are the usual speed | glide | turn | fade, and
+// test/bag.test.mjs holds each one to them in this sim (RHBH, flat, calm). cls groups them for the caddie, the bots and the
+// foil mark; the four first ids are the original bag and stay valid everywhere (saved rounds, older peers, async matches).
 export const DISCS = [
-  { id: 'driver',  name: 'VORTEX',   type: 'Distance Driver', speed: 12, glide: 5, turn: -1, fade: 3, color: '#ff2e88' },
-  { id: 'fairway', name: 'FALCON',   type: 'Fairway Driver',  speed: 7,  glide: 5, turn: 0,  fade: 2, color: '#2f80ff' },
-  { id: 'mid',     name: 'MERIDIAN', type: 'Midrange',        speed: 5,  glide: 4, turn: -1, fade: 1, color: '#ffcc00' },
-  { id: 'putter',  name: 'ANCHOR',   type: 'Putter',          speed: 2,  glide: 3, turn: 0,  fade: 1, color: '#ff19c8' },   // hot magenta: white vanished against sunlit trees (round 4), blaze orange inside the yellow basket (r3 m-putt 0/4: "a few orange pixels"); no hue in the woods or the cage is near it
+  { id: 'driver',     cls: 'driver',  name: 'VORTEX',   type: 'Distance Driver', speed: 12, glide: 5, turn: -1, fade: 3, color: '#ff2e88', use: 'The workhorse bomber: full power, open fairway, a dependable fade to finish.' },
+  { id: 'driver_us',  cls: 'driver',  name: 'SIROCCO',  type: 'Distance Driver', speed: 11, glide: 6, turn: -3, fade: 1, color: '#ff7a1a', use: 'Hyzer-flips and tailwind bombs. Turns over when thrown hard, so give it hyzer.' },
+  { id: 'driver_os',  cls: 'driver',  name: 'BULWARK',  type: 'Distance Driver', speed: 12, glide: 4, turn: 0,  fade: 4, color: '#8a4dff', use: 'Headwind drives, flex lines and big skips. It always comes back left.' },
+  { id: 'fairway',    cls: 'fairway', name: 'FALCON',   type: 'Fairway Driver',  speed: 7,  glide: 5, turn: 0,  fade: 2, color: '#2f80ff', use: 'Point and shoot: the straight control driver for tight fairways.' },
+  { id: 'fairway_us', cls: 'fairway', name: 'DRIFTER',  type: 'Fairway Driver',  speed: 7,  glide: 6, turn: -3, fade: 1, color: '#19c8ff', use: 'Easy turnovers and long glides at low power. Best with a tailwind or in the woods.' },
+  { id: 'fairway_os', cls: 'fairway', name: 'GRAPNEL',  type: 'Fairway Driver',  speed: 9,  glide: 3, turn: 0,  fade: 4, color: '#00d6b4', use: 'A hook you can trust in any wind: doglegs, forehands and spike hyzers.' },
+  { id: 'mid',        cls: 'mid',     name: 'MERIDIAN', type: 'Midrange',        speed: 5,  glide: 4, turn: -1, fade: 1, color: '#ffcc00', use: 'Holds whatever line you give it. The straight shot inside 60 m.' },
+  { id: 'mid_os',     cls: 'mid',     name: 'KEYSTONE', type: 'Midrange',        speed: 5,  glide: 3, turn: 0,  fade: 3, color: '#ff453a', use: 'Approaches into a headwind and short doglegs: fades early, sits down.' },
+  { id: 'putter',     cls: 'putter',  name: 'ANCHOR',   type: 'Putter',          speed: 2,  glide: 3, turn: 0,  fade: 1, color: '#ff19c8', use: 'The putting putter: slow, straight and soft into the chains.' },   // hot magenta: white vanished against sunlit trees (round 4), blaze orange inside the yellow basket (r3 m-putt 0/4: "a few orange pixels"); no hue in the woods or the cage is near it
+  { id: 'putter_th',  cls: 'putter',  name: 'HARBOR',   type: 'Throwing Putter', speed: 3,  glide: 3, turn: 0,  fade: 2, color: '#ff9ad5', use: 'Drives and upshots that must not go long: laser lines out to 45 m.' },
+  { id: 'approach',   cls: 'putter',  name: 'GAFF',     type: 'Approach',        speed: 4,  glide: 2, turn: 0,  fade: 3, color: '#b9a3ff', use: 'Wind-proof upshots and forehand flicks: no glide, drops and stops.' },
 ];
-export const discById = id => DISCS.find(d => d.id === id);
+export const discById = id => DISCS.find(d => d.id === id) || DISCS[0];   // an id this build has never heard of (a newer peer's mould) flies as the driver instead of taking the round down
 
 // swipe/lat are screen-space (y down). latMode: what the perpendicular offset controls.
 const flat = (name, spin, maxSpeed, nose, swipe, hint) => ({ name, spin, maxSpeed, launch: 7, nose, bank: 0, liftMul: 1, dragMul: 1, flip: 0, swipe, lat: [0, 1], latMode: 'hyzer', hint });
@@ -47,6 +57,7 @@ function rotAxis(v, axis, ang) { // Rodrigues rotation, right-hand rule
   return [v[0] * c + kv[0] * s + k[0] * kd * (1 - c), v[1] * c + kv[1] * s + k[1] * kd * (1 - c), v[2] * c + kv[2] * s + k[2] * kd * (1 - c)];
 }
 export const stableSpeed = disc => 6 + 1.35 * disc.speed;
+const HSS = 0.16;   // high-speed stability per point of fade over 2 (step)
 export const speedFor = (throwType, power) => THROWS[throwType].maxSpeed * clamp(power, 0.12, 1);
 
 // params: { pos:[x,y,z], dir:[dx,dz], power, throwType, disc, hyzer(deg, +=toward fade side), yawOffset(deg), launchOffset(deg) }
@@ -71,6 +82,25 @@ export function launch(p, basket) {
     p: [p.pos[0], p.pos[1], p.pos[2]], v, n, spin, spinRate: 4 + speed * 3,
     t: 0, mode: 'fly', throwType: p.throwType, disc, events: [], contacts: 0, restT: 0,
     lastIn: [p.pos[0], p.pos[1], p.pos[2]], lean: 0, chained: false, maxH: 0, start: [p.pos[0], p.pos[1], p.pos[2]],
+    gusts: p.gusts || null,
+  };
+}
+
+// Gusts. The hole's steady wind (what the HUD, the aim line and the bots plan with) swells and lulls through a real throw:
+// two slow sines on the speed and one on the direction, phased by a seed. Seeded from the hole and the throw's number
+// (main.js runSim), never Math.random, so the host's sim, a replay of it and a restored round all fly the same air.
+// amp: the hole's gustiness (0.2-0.5): the speed runs from about (1 - 0.6 amp) to (1 + amp) of steady, the heading swings
+// up to ~17 degrees at amp 0.5. Returns t => [wx, wz] for launch()'s params.gusts, or null in calm air.
+export const gustPeak = (wind, amp) => Math.hypot(wind[0], wind[1]) * (1 + amp);
+export function makeGusts(wind, amp, seed) {
+  const ws = Math.hypot(wind[0], wind[1]); if (ws < 0.3 || !(amp > 0)) return null;
+  let a = (seed | 0) ^ 0x9e3779b9;
+  const rnd = () => { a = a + 0x6d2b79f5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };   // mulberry32, as course.js makeRng
+  const T1 = 5 + 4 * rnd(), p1 = rnd() * 6.2832, T2 = 1.6 + 1.6 * rnd(), p2 = rnd() * 6.2832, T3 = 4 + 5 * rnd(), p3 = rnd() * 6.2832;
+  return t => {
+    const g = 0.2 + 0.55 * Math.sin(6.2832 * t / T1 + p1) + 0.25 * Math.sin(6.2832 * t / T2 + p2);   // -0.6 .. 1
+    const k = 1 + amp * g, sw = 0.6 * amp * Math.sin(6.2832 * t / T3 + p3), c = Math.cos(sw), s = Math.sin(sw);
+    return [(wind[0] * c - wind[1] * s) * k, (wind[0] * s + wind[1] * c) * k];
   };
 }
 
@@ -89,14 +119,17 @@ export function step(s, w, dt = DT) {
     return;
   }
   if (s.mode === 'fly') {
-    const wind = w.wind || [0, 0];
-    const va = [s.v[0] - wind[0], s.v[1], s.v[2] - wind[1]];
+    const wind = s.gusts ? s.gusts(s.t) : w.wind || [0, 0];
+    const va =[s.v[0] - wind[0], s.v[1], s.v[2] - wind[1]];
     const sp = len(va);
     let a = [0, -G, 0];
     if (sp > 0.4) {
       const vh = scale(va, 1 / sp);
       const aoa = -Math.asin(clamp(dot(s.n, vh), -1, 1));
-      const CL = clamp(0.01 + 0.016 * d.glide + 1.15 * aoa, -0.4, 1.0) * th.liftMul;
+      // A wide rim needs its speed: well under its stable speed a driver stalls and drops where a mid still carries, so thrown
+      // soft the mid goes as far (test/bag.test.mjs). Nothing for putters and approach discs (speed <= 4): putting is untouched.
+      const vs = stableSpeed(d), stall = clamp((d.speed - 4) / 8, 0, 1) * clamp(1 - sp / vs, 0, 1);
+      const CL = clamp(0.01 + 0.016 * d.glide + 1.15 * aoa, -0.4, 1.0) * th.liftMul * (1 - stall);
       const CD = (0.08 - 0.0035 * d.speed + 2.2 * (aoa + 0.05) ** 2) * th.dragMul;
       const q = 0.5 * RHO * AREA * sp * sp;
       const nv = dot(s.n, vh);
@@ -105,15 +138,16 @@ export function step(s, w, dt = DT) {
       if (Ll > 1e-4) { const f = q * CL / MASS / Ll; a[0] += Ld[0] * f; a[1] += Ld[1] * f; a[2] += Ld[2] * f; }
       const fd = q * CD / MASS; a[0] -= vh[0] * fd; a[1] -= vh[1] * fd; a[2] -= vh[2] * fd;
       // gyroscopic roll: turn above stable speed, fade below
-      const vs = stableSpeed(d), ex = (sp - vs) / vs;
+      const ex = (sp - vs) / vs;
       // Overhand turnover mirrors with the thrower's spin, just like turn/fade.
       let roll = th.flip * (s.spin / th.spin);
-      if (ex > 0) roll += s.spin * (0.05 + (-d.turn) * 0.3) * Math.min(ex, 1.0);
+      // high-speed stability: turn rolls it over, and an overstable rim (fade 3+) resists even at full speed, so a turn-0
+      // overstable mould never drifts to the turn side the way a turn-0 putter does
+      if (ex > 0) roll += s.spin * (0.05 - HSS * Math.max(0, d.fade - 2) + (-d.turn) * 0.3) * Math.min(ex, 1.0);
       const fadeK = clamp((vs * 1.3 - sp) / vs, 0, 1);            // fade blends in early, dominates when slow
       roll -= s.spin * (0.45 + d.fade * 0.5) * fadeK * clamp((s.n[1] - 0.55) / 0.45, 0, 1);   // stops banking past ~55°
       const hs = Math.hypot(s.v[0], s.v[2]);
-      const axis = hs > 0.3 ? [s.v[0] / hs, 0, s.v[2] / hs] : [1, 0, 0];
-      s.n = rotAxis(s.n, axis, roll * dt);
+      if (hs > 0.3) s.n = rotAxis(s.n, [s.v[0] / hs, 0, s.v[2] / hs], roll * dt);   // dropping straight down it has no heading to roll about (a fixed +x axis here broke the left-hander's mirror image)
       s.spinRate *= (1 - 0.04 * dt);
     }
     s.v = [s.v[0] + a[0] * dt, s.v[1] + a[1] * dt, s.v[2] + a[2] * dt];
@@ -306,6 +340,7 @@ function hitCapsules(s, w) {
     const n = dl > 1e-6 ? scale(d, 1 / dl) : [0, 1, 0], vn = dot(s.v, n);
     s.p = [s.p[0] + n[0] * (R - dl), s.p[1] + n[1] * (R - dl), s.p[2] + n[2] * (R - dl)];
     if (vn >= 0) continue;
+    if (vn > -0.6) { s.v = [s.v[0] - vn * n[0], s.v[1] - vn * n[1], s.v[2] - vn * n[2]]; continue; }   // lying on the skin, not hitting it: it slides off. Thudding every step held a disc on top of the beam for the sim's whole 25 s
     s.v = [(s.v[0] - vn * n[0]) * 0.5 - vn * 0.2 * n[0], (s.v[1] - vn * n[1]) * 0.5 - vn * 0.2 * n[1], (s.v[2] - vn * n[2]) * 0.5 - vn * 0.2 * n[2]];
     s.spinRate *= 0.5;
     s.n = norm([s.n[0] + n[0] * 0.6, s.n[1] + n[1] * 0.6 + 0.2, s.n[2] + n[2] * 0.6]);
