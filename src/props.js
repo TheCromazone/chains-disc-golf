@@ -31,6 +31,8 @@ REGION.bag = [536, 1704, 256, 320]; REGION.band = [1072, 1048, 960, 76]; REGION.
 for (let i = 0; i < 9; i++) REGION['flag' + i] = [1072 + (i % 6) * 144, 1140 + Math.floor(i / 6) * 104, 128, 88];
 for (let i = 0; i < 4; i++) REGION['board' + i] = [1416 + (i % 2) * 312, 1600 + Math.floor(i / 2) * 120, 296, 84];
 REGION.utvDecal = [1416, 1816, 400, 100];
+for (let i = 0; i < 9; i++) REGION['next' + i] = [120 + (i % 3) * 136, 1772 + Math.floor(i / 3) * 88, 128, 80];   // next-tee markers
+REGION.leader = [808, 1704, 248, 328];   // Cedar Meadows' leaderboard
 const uvRect = name => { const [x, y, w, h] = REGION[name]; return [x / 2048, 1 - (y + h) / 2048, (x + w) / 2048, 1 - y / 2048]; };   // CanvasTexture flips Y
 
 // Per-pixel painters shade a scratch canvas at the atlas's own scale (Lite evaluates a quarter of the texels) in
@@ -227,6 +229,22 @@ function paintAtlas(canvas, scale, ctx) {
   for (let i = 0; i < 4; i++) draw('board' + i, (g, w, h) => paintBoard(g, w, h, i, ctx.name));
   draw('valance', (g, w, h) => { g.fillStyle = NAVY; g.fillRect(0, 0, w, h); g.fillStyle = GOLD; g.fillRect(0, h - 10, w, 10); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle'; fitText(g, 'CHAINS OPEN 2026  ·  REGISTRATION', w / 2, h * .45, w - 60, 800, 60); });
   for (let i = 0; i < 9; i++) draw('flag' + i, (g, w, h) => paintFlag(g, w, h, i + 1));
+  // Next-tee marker (PDGA course guidance: an arrow at every basket to the next tee): it stands on the line to that tee
+  // and faces the basket, so its arrow points straight on.
+  ctx.holes.forEach((hole, i) => i < 9 && draw('next' + i, (g, w, h) => {
+    g.fillStyle = PARK; g.fillRect(0, 0, w, h); g.strokeStyle = '#f4f1e8'; g.lineWidth = 3; g.strokeRect(4, 4, w - 8, h - 8);
+    g.fillStyle = '#f4f1e8'; g.textBaseline = 'middle'; g.textAlign = 'left'; g.font = `700 17px ${FONT}`; g.fillText('NEXT TEE', 12, 20); g.font = `800 46px ${FONT}`; g.fillText(String((i + 1) % ctx.holes.length + 1), 14, 52);
+    g.fillStyle = GOLD; g.beginPath(); g.moveTo(94, 12); g.lineTo(118, 40); g.lineTo(102, 40); g.lineTo(102, 68); g.lineTo(86, 68); g.lineTo(86, 40); g.lineTo(70, 40); g.closePath(); g.fill();
+  }));
+  // Leaderboard: a hand-set scoreboard on timber posts by the first tee (invented players).
+  draw('leader', (g, w, h) => {
+    g.fillStyle = '#f1eee4'; g.fillRect(0, 0, w, h); g.fillStyle = PARK; g.fillRect(0, 0, w, 58); g.fillStyle = GOLD; g.fillRect(0, 58, w, 4);
+    g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillStyle = '#ffffff'; fitText(g, 'LEADERBOARD', w / 2, 24, w - 24, 800, 34); g.fillStyle = GOLD; fitText(g, ctx.name.toUpperCase() + '  ·  ROUND 2', w / 2, 46, w - 30, 700, 14);
+    [['K. HALVERSEN', '-9'], ['M. OKONJO', '-7'], ['J. LINDGAARD', '-7'], ['A. TANIMURA', '-5'], ['R. CASTELLO', '-4'], ['E. NOVACEK', '-3'], ['S. BRANDVOLD', '-3'], ['T. AMARU', '-1']].forEach(([n, s], k) => { const y = 84 + k * 30;
+      g.fillStyle = k % 2 ? '#e4e0d3' : '#f7f5ee'; g.fillRect(8, y - 13, w - 16, 26); g.fillStyle = '#26312b'; g.textAlign = 'left'; g.font = `800 19px ${FONT}`; g.fillText(String(k + 1), 14, y + 1); g.font = `700 19px ${FONT}`; g.fillText(n, 38, y + 1);
+      g.textAlign = 'right'; g.fillStyle = '#b3261e'; g.font = `800 20px ${FONT}`; g.fillText(s, w - 14, y + 1); });
+    weather(g, w, h, 161);
+  });
   draw('utvDecal', (g, w, h) => {   // crew livery on the UTV's bed sides, on its own paint colour (a decal on the clear coat)
     g.fillStyle = '#9a8f72'; g.fillRect(0, 0, w, h); g.fillStyle = NAVY; g.fillRect(0, h * .74, w, 7); g.fillStyle = GOLD; g.fillRect(0, h * .74 + 10, w, 3);
     g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = NAVY; fitText(g, 'CHAINS OPEN', 8, h * .36, w * .56, 800, 46); fitText(g, 'COURSE CREW', w * .6, h * .38, w * .38, 700, 26);
@@ -420,6 +438,10 @@ function featherGeometry(full) {
 }
 
 export function dressCourse({ holes, height, trees, bushes = [], corridor, def, quality }) {
+  // Everything this pass added builds inside own(): three draws four Math.random per geometry id, and the page has one random
+  // stream, so new geometry on the main stream would re-pose the idle athlete and shift the bots' aim in every capture.
+  const rnd2 = rngOf(def.seed * 131 + 9), own = fn => { const R = Math.random; Math.random = rnd2; try { return fn(); } finally { Math.random = R; } };
+  const event = def.id === 'pine';   // the tournament (arch, rope chute, crew UTV, feather flags, village) is Pine Hollow's; the other courses get their own character below
   const camCapsules = [];   // camera-only blockers (tents, feather flags): the chase and aim cameras steer round them, the disc flies through
   const full = quality !== 'low', K = kit(height, full), rnd = rngOf(def.seed * 97 + 5);
   const frame = (h, u, f) => { const [fx, fz] = fwdOf(h); return [h.tee[0] - fz * u + fx * f, h.tee[1] + fx * u + fz * f]; };   // tee-local: u right of the fairway, f toward the basket
@@ -663,16 +685,22 @@ export function dressCourse({ holes, height, trees, bushes = [], corridor, def, 
     K.print(at(box(1.0, .7, .05), pose(0, 1.16, -.01), sg), 'wood');
     K.print(at(new THREE.PlaneGeometry(.92, .632), pose(0, 1.16, .019), sg), 'sign' + i);
     K.print(at(box(1.16, .045, .16), pose(0, 1.66, 0), sg), 'wood');
-    if (full || i === 0) { const bench = onGround(h, -2.6, -.7, -Math.PI / 2); addCan(onGround(h, 3.1, .5)); addBench(bench); if (i === 0) addBag(pose(-.5, 0, 0).premultiply(bench)); }   // Lite furnishes only the clubhouse tee
+    { const furnish = () => { const bench = onGround(h, -2.6, -.7, -Math.PI / 2); addCan(onGround(h, 3.1, .5)); addBench(bench); if (i === 0) addBag(pose(-.5, 0, 0).premultiply(bench)); }; if (full || i === 0) furnish(); else own(furnish); }   // a bench and a bin at every tee, on both tiers (~250 triangles a tee; Lite had them on hole 1 only)
     // Basket, same yaw as the hole so the flag flies broadside to the approach; a pair of feather flags stands
     // behind-left of the green, off the putt line and clear of the basket's silhouette from the approach.
     const ap = h.way[h.way.length - 2], adx = h.basket[0] - ap[0], adz = h.basket[1] - ap[1], al = Math.hypot(adx, adz), fx = adx / al, fz = adz / al, yawB = Math.atan2(-fx, -fz);   // the approach, past any dogleg
     addBasket(K, pose(h.basket[0], h.basketY, h.basket[1], yawB), i, true);   // full chains, footing and sleeve on Mobile too (~7k triangles a basket): Lite's 10 three-link chains read as a thin cage at the putt
     const green = (u, f, rot, sink = .03) => { const x = h.basket[0] - fz * u + fx * f, z = h.basket[1] + fx * u + fz * f; return clearOf(x, z, 1) && pose(x, height(x, z) - sink, z, yawB + rot); };
-    if (full || i === 0) for (const [u, f, d] of [[-3.6, 6.2, i % 3], [-2.6, 9.8, (i + 1) % 3]]) { const w = green(u, f, .35 + (rnd() - .5) * .3, .05); if (w) addFeather(w, d); }
+    if (event && (full || i === 0)) for (const [u, f, d] of [[-3.6, 6.2, i % 3], [-2.6, 9.8, (i + 1) % 3]]) { const w = green(u, f, .35 + (rnd() - .5) * .3, .05); if (w) addFeather(w, d); }
     if (full) { const b = green(-4.4, 1.9, -Math.PI / 2), c = green(-4.5, 3.9, 0); if (b) addBench(b); if (c) addCan(c); }   // a bench and a bin at the green's edge, left of the approach
+    own(() => { // next-tee marker: a routed board on a 4x4, 5.5 m from the pin on the line to the next tee, facing the basket
+      const nt = holes[(i + 1) % holes.length].tee, dx = nt[0] - h.basket[0], dz = nt[1] - h.basket[1], L = Math.hypot(dx, dz) || 1, x = h.basket[0] + dx / L * 5.5, z = h.basket[1] + dz / L * 5.5;
+      if (clearOf(x, z, .5)) { const w = pose(x, height(x, z) - .03, z, Math.atan2(-dx, -dz)); K.print(at(box(.09, 1.2, .09), pose(0, .6, 0), w), 'wood'); K.print(at(box(.56, .37, .035), pose(0, 1.0, .06), w), 'wood', '#6a6256'); K.print(at(new THREE.PlaneGeometry(.5, .3125), pose(0, 1.0, .079), w), 'next' + i); shadeUnder(w, .2, .2, 0, .45); }
+      // and the hole number on the basket's band, three times round (Winthrop's bands carry it in black): the flag's own numeral, cropped
+      const bw = pose(h.basket[0], h.basketY, h.basket[1], yawB);
+      for (let k = 0; k < 3; k++) { const a = (k / 3 + .021) * Math.PI * 2, pl = new THREE.PlaneGeometry(.1, .1), uv = pl.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setXY(j, .3 + uv.getX(j) * .52, .2 + uv.getY(j) * .72); K.print(pl.rotateY(a).translate(Math.sin(a) * .293, 1.395, Math.cos(a) * .293).applyMatrix4(bw), 'flag' + i); } });
     // Every other tee: two sponsor flags down the left edge of the corridor (Full).
-    if (full && i) for (const f of [14, 22]) { const [x, z] = frame(h, edge(h, -1, f, 1.6) - rnd(), f); if (clearOf(x, z, .8)) addFeather(pose(x, height(x, z) - .05, z, h.yaw + .45 + (rnd() - .5) * .3), (i + f) % 3); }
+    if (event && full && i) for (const f of [14, 22]) { const [x, z] = frame(h, edge(h, -1, f, 1.6) - rnd(), f); if (clearOf(x, z, .8)) addFeather(pose(x, height(x, z) - .05, z, h.yaw + .45 + (rnd() - .5) * .3), (i + f) % 3); }
   });
   // Tournament village on hole 1, the clubhouse tee (both tiers). The event arch straddles the fairway ~33 m out on the
   // play line (its centre 0.5 m right of it), where the tee camera and the throw both look, near enough that the haze
@@ -684,6 +712,7 @@ export function dressCourse({ holes, height, trees, bushes = [], corridor, def, 
   // crew's UTV parks off the left line, a feather flag stands between it and the left leg, the registration canopy
   // sits just outside the pad camera's left edge (Full), so it never shows as a sliver, and white canopies stand beyond.
   const h1 = holes[0], L1 = Math.hypot(h1.basket[0] - h1.tee[0], h1.basket[1] - h1.tee[1]), capsules = [], archU = .5;
+  if (event) {
   let archF = 33;
   for (const af of [33, 31, 35, 29, 37]) if ([-1, 1].every(s => clearOf(...frame(h1, archU + s * legX, af), 1.5))) { archF = af; break; }
   // each leg stands on the ground at its centre (its cover cut to the slope under it)
@@ -734,6 +763,43 @@ export function dressCourse({ holes, height, trees, bushes = [], corridor, def, 
     if (village >= 2) break; const [x, z] = frame(h1, u, f);
     if (clearOf(x, z, 2.4)) { addTent(onGround(h1, u, f, .5 + village * .35, .02), true); village++; }
   }
+  }
+  // Course character from real places (research notes, sections 1 and 6), on hole 1 where every round starts. None of it is
+  // in play: it all stands outside the flight corridor and the disc passes through it.
+  const faceTee = (u, f) => Math.atan2(-.75 - u, f + 2.3);
+  own(() => {
+  if (def.id === 'meadow') {   // open parkland championship venue: a leaderboard and the starter's tent by the first tee, round hay bales down the right
+    const u = edge(h1, -1, 13, 2.6), lb = onGround(h1, u, 13, faceTee(u, 13), .02);
+    for (const x of [-.82, .82]) { K.print(at(box(.11, 3, .11), pose(x, 1.5, 0), lb), 'wood'); shadeUnder(lb, .22, .22, 0, .5, x, 0); }
+    K.print(at(box(1.92, 2.5, .06), pose(0, 1.65, .03), lb), 'wood', '#5a544a'); K.print(at(new THREE.PlaneGeometry(1.8, 2.38), pose(0, 1.65, .065), lb), 'leader'); K.print(at(box(2.2, .07, .34), pose(0, 2.98, .03), lb), 'wood');
+    shadeUnder(lb, 1.2, .5, .3, .4);
+    if (clearOf(...frame(h1, -6.6, -1.5), 2.2)) addTent(onGround(h1, -6.6, -1.5, .5, .02), true);
+    for (const f of [24, 38, 52, 66]) for (const d of [0, 1.5]) { const bu = edge(h1, 1, f, 1.5 + d * .4), [x, z] = frame(h1, bu, f + d), y = height(x, z); if (!clearOf(x, z, .9) || d && hash2(f, 1, 67) < .4) continue;
+      K.print(cyl(.6, .6, 1.2, full ? 18 : 12).rotateZ(Math.PI / 2).applyMatrix4(pose(x, y + .57, z, h1.yaw + (hash2(f, d + 2, 67) - .5) * 1.2)), 'concrete', '#ffe08a', Infinity); shadeUnder(pose(x, y, z, h1.yaw), .8, .8, .5, .65); }   // straw: the grey speckle tile under a gold tint (the timber board went barrel-brown)
+  }
+  if (def.id === 'lake') {   // New England pond course: a dry-stone wall down the left of the first fairway, a timber dock on its pond
+    for (let f = 5; f < 50; f += .62) { const u = edge(h1, -1, f, 2.4), [x, z] = frame(h1, u, f), k = Math.round(f * 100), y = height(x, z), yaw = h1.yaw + (hash2(k, 1, 61) - .5) * .5, g1 = .5 + hash2(k, 2, 61) * .28, g2 = .18 + hash2(k, 7, 61) * .16;
+      if (!clearOf(x, z, .4)) continue;   // the wall breaks round a trunk
+      K.print(box(.62 + hash2(k, 3, 61) * .15, g1, .5 + hash2(k, 4, 61) * .14).applyMatrix4(pose(x, y + g1 / 2 - .1, z, yaw, (hash2(k, 5, 61) - .5) * .12, (hash2(k, 6, 61) - .5) * .12)), 'concrete', ['#f2ecdf', '#ddd6c8', '#cbc5b9', '#e6dfd0'][k % 4], .12);   // fieldstone greys: the tile is mid grey already, so the tints stay pale
+      K.print(box(.5, g2, .42).applyMatrix4(pose(x + (hash2(k, 8, 61) - .5) * .1, y + g1 - .12 + g2 / 2, z, yaw + .6, 0, (hash2(k, 9, 61) - .5) * .2)), 'concrete', ['#efe9dc', '#d2ccc0', '#e2dccf'][k % 3], .3);
+      if (k % 3 === 0) shadeUnder(pose(x, y, z, h1.yaw), .7, 1.1, .35, .5); }
+    const p = h1.ponds[0];
+    if (p) { const c = frame(h1, 0, (p.x - h1.tee[0]) * fwdOf(h1)[0] + (p.z - h1.tee[1]) * fwdOf(h1)[1]), dl = Math.hypot(c[0] - p.x, c[1] - p.z) || 1, dx = (c[0] - p.x) / dl, dz = (c[1] - p.z) / dl; let rs = 0;
+      while (rs < 40 && height(p.x + dx * rs, p.z + dz * rs) < p.level - .02) rs += .25;   // the waterline on the fairway side
+      const D = pose(p.x + dx * (rs - 2.4), p.level + .42, p.z + dz * (rs - 2.4), Math.atan2(dx, dz)), W = (g, c) => K.print(g, 'concrete', c, Infinity);   // silvered boards: the grey speckle tile under pale warm tints (the brown timber board went black in the shade)
+      for (let k = 0; k < 4; k++) W(at(box(.36, .05, 7), pose(-.57 + k * .38, 0, 0), D), ['#efe8da', '#ddd6c8', '#f4eddf', '#e3dccd'][k]);   // four runs of weathered planks, 7 m: one on the bank, the rest over the water
+      for (const s of [-1, 1]) for (const zz of [-3.1, -1, 1.1, 3.2]) W(at(cyl(.075, .075, 2.3, 6), pose(s * .78, -.75, zz), D), '#cfc8ba');
+      for (const zz of [-3.1, -1, 1.1, 3.2]) W(at(box(.07, .95, .07), pose(-.78, .5, zz), D), '#e0d9cb'); W(at(box(.07, .07, 6.6), pose(-.78, .95, 0), D), '#ece5d7'); W(at(box(.05, .09, 6.6), pose(-.78, .52, 0), D), '#e0d9cb'); }
+  }
+  if (def.id === 'bluff') {   // windy coastal bluff: a weathered post-and-rail fence down the right of the first fairway
+    let prev = null;
+    for (let f = -4; f <= 64; f += 2.4) { const u = edge(h1, 1, f, 2.2), [x, z] = frame(h1, u, f), y = height(x, z), k = Math.round(f * 10);
+      if (!clearOf(x, z, .3)) { prev = null; continue; }
+      K.print(cyl(.065, .08, 1.4, 6).applyMatrix4(pose(x, y + .5, z, hash2(k, 1, 71) * 6, (hash2(k, 2, 71) - .5) * .12, (hash2(k, 3, 71) - .5) * .12)), 'concrete', '#e4ddcf', -.05);   // salt-silvered timber
+      if (prev) for (const ry of [.5, .95]) K.print(rod(new THREE.Vector3(prev[0], prev[1] + ry, prev[2]), new THREE.Vector3(x, y + ry + (hash2(k, ry * 10, 71) - .5) * .06, z), .042, 5), 'concrete', '#efe8da', Infinity);
+      if (k % 2 === 0) shadeUnder(pose(x, y, z), .25, .25, .2, .6); prev = [x, y, z]; }
+  }
+  });
 
   const atlas = document.createElement('canvas'), scale = full ? 1 : .5; atlas.width = atlas.height = 2048 * scale;
   const ctx = { holes, trees, name: def.name, fairwayW: def.fairwayW };
@@ -776,7 +842,7 @@ export function dressCourse({ holes, height, trees, bushes = [], corridor, def, 
   // derivatives, no texture) so the satin sheen and sky light roll unevenly across every face the way a stuffed cover's
   // slack does, and the foot of each leg sinks into its own occlusion. The navy and the ink stay as they were: cycle 1's
   // slate cloth lost to the deep navy 3/4 ("washed out", "faded print").
-  const arch = new THREE.Mesh(mergeGeometries(K.lists.arch), toonMaterial({ map, vertexColors: true, roughness: .62 }));
+  const arch = new THREE.Mesh(K.lists.arch.length ? mergeGeometries(K.lists.arch) : new THREE.BufferGeometry(), toonMaterial({ map, vertexColors: true, roughness: .62 }));   // built on every course (the page's random stream), drawn where there is an arch
   // A season outdoors: the dye bleaches and greys, more toward the beam that takes the most sun, and rain running off
   // the beam leaves faint vertical streaks down the legs.
   arch.material.onBeforeCompile = s => { GRIME_V(s); GRIME_F(s, !full); s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `{ float l=dot(diffuseColor.rgb,vec3(.3,.59,.11)),up=smoothstep(1.,7.,vLift);
@@ -789,7 +855,7 @@ export function dressCourse({ holes, height, trees, bushes = [], corridor, def, 
         normal=normalize(abs(det)*normal-sign(det)*(dFdx(hb)*r1+dFdy(hb)*r2)); }`).replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += diffuseColor.rgb * .22;'); };
   arch.material.customProgramCacheKey = () => 'chains-props-arch' + full;
   print.castShadow = print.receiveShadow = steel.receiveShadow = arch.castShadow = arch.receiveShadow = true; steel.castShadow = full;
-  const meshes = [print, steel, arch, gravelBed(), contactShade(blobs, height)];
+  const meshes = [print, steel, ...(K.lists.arch.length ? [arch] : []), gravelBed(), contactShade(blobs, height)];
   // Vehicle paint: metallic base under a clear coat (Full), so the hood and flanks carry the sky's sharp reflection over
   // the colour the way car paint does; mud kills the coat as well as the gloss. Lite: the same base with a tighter lobe
   // and no clear coat, one draw and one shadow draw.

@@ -9,6 +9,7 @@ import { modelParts, addModel } from './models.js';
 import { windMaterial, windTime, toonMaterial, paintDetail, terrainSplat } from './materials.js';
 import { dressCourse, BED } from './props.js';
 import { grassCarpet } from './grass.js';
+import { buildWater } from './water.js';
 
 export const W = 520, H = 400;          // terrain extent (x: ±260, z: ±200)
 
@@ -211,7 +212,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // Each colour is a zone's mean albedo: the photo tiles are divided by their means in the shader, so these are what
   // the turf averages to. Mown fairway lightest, rough, then deep rough away from the line and in damp hollows.
   const grassNormal = texture('grass_normal', { repeat: [480, 368], srgb: false });
-  const cFair = new THREE.Color(def.grass[0]), cRough = new THREE.Color(def.grass[1]), cDark = new THREE.Color(def.grass[2]), cSand = new THREE.Color(def.grass[3]), tmp = new THREE.Color();
+  const cFair = new THREE.Color(def.grass[0]), cRough = new THREE.Color(def.grass[1]), cDark = new THREE.Color(def.grass[2]), cSand = new THREE.Color(def.grass[3]), cMud = new THREE.Color('#4b3f2e'), tmp = new THREE.Color();
   const cCollar = cRough.clone().lerp(cDark, .5);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), y = height(x, z); pos.setY(i, y);
@@ -250,7 +251,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
       splats[i * 4] = Math.max(wear, soilMask * .45, (1 - smooth(.4, 1.3, Math.hypot(u - 2.4, v + 2.6))) * .7, smooth(.62, .8, dry) * .5 * (1 - smooth(5, 14, Math.hypot(tx, tz))));
       tmp.multiplyScalar(1 - smooth(.2, .9, wear) * .12);   // trodden turf at the apron's edge
     }
-    for (const p of ponds) { const e = ((x - p.x) / p.rx) ** 2 + ((z - p.z) / p.rz) ** 2; if (e < 2.2) tmp.lerp(cSand, smooth(2.2, 1.1, e) * 0.7); splats[i * 4 + 1] = Math.max(splats[i * 4 + 1], smooth(2.2, 1.25, e)); }
+    for (const p of ponds) { const e = ((x - p.x) / p.rx) ** 2 + ((z - p.z) / p.rz) ** 2; if (e < 2.4) { const bank = smooth(p.level + 1, p.level + .22, y) * smooth(2.4, 1.9, e); tmp.lerp(cSand, bank * .6).lerp(cMud, smooth(p.level + .5, p.level + .06, y) * smooth(2.4, 1.7, e) * .85); const wet = smooth(p.level + .32, p.level + .04, y) * smooth(2.4, 1.7, e); splats[i * 4 + 1] = Math.max(splats[i * 4 + 1], bank * (1 - wet)); splats[i * 4 + 2] = Math.max(splats[i * 4 + 2], wet * .9); } }   // turf runs down the bank to a sandy lip a metre over the water (it was a sand apron out to 1.5 radii), going to dark wet silt at the waterline (water.js tints the shallows over it)
     colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3)); geo.computeVertexNormals();
@@ -313,10 +314,11 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // wide: an open-side or clearing stand tree varies twice as much, no taller or stouter than the most (w6: the pines behind
   // the arch read as cloned straight poles of one girth); the rest keep the narrow range
   // Conifers' height varies +-17% more on a finer hash, so neighbours along the skyline differ (r3 trees: 'pine silhouettes along the skyline repeat identically').
+  const BENT = def.id === 'bluff' ? .3 : 0;   // Gull Point Bluffs: wind-bent trees, all leaning the same way off the sea (0-17°, 8° on average)
   const plant = (x, z, s, rot, kind, pine, wide = 0) => {
     const con = kind === 'spruce' || kind === 'scots', deep = con ? smooth(25, 40, fairwayInfo(holes, x, z).d) : 0;   // deep woods, 25-40 m+ off any fairway (r5 trees: 'the pine silhouettes along the top edge repeat the same thin spike'): a conifer there may stand up to 25% taller or shorter and 30% broader or slimmer on its own hash, so the skyline mixes squat, broad crowns with tall spires; play never comes near them, so the records barely matter
     const y = height(x, z), D = DIMS[kind], sy = (1.08 - (1 - noise(x * .53 + 17, z * .53 + 23)) * (wide ? .3 : .16) - (con ? (noise(x * 1.37 + 71, z * 1.37 + 3) - .5) * .34 : 0)) * (1 + (noise(x * .83 + 3, z * .83 + 77) - .5) * .5 * deep), g = (1.2 - (1 - noise(x * .47 + 61, z * .47 + 19)) * (wide ? .55 : .36)) * (1 + (noise(x * .91 + 51, z * .91 + 9) - .5) * .6 * deep), lean = wide ? .22 : .12;
-    (pine ? pineSpots : decSpots).push({ x, y, z, s, rot, kind, variant: kind + Math.min(VARIANTS[kind] - 1, Math.floor(noise(x * .37 + 13, z * .37 + 5) * VARIANTS[kind])), tx: (noise(x * .61 + 41, z * .61 + 7) - .5) * lean, tz: (noise(x * .61 + 3, z * .61 + 29) - .5) * lean, sy, g });
+    (pine ? pineSpots : decSpots).push({ x, y, z, s, rot, kind, variant: kind + Math.min(VARIANTS[kind] - 1, Math.floor(noise(x * .37 + 13, z * .37 + 5) * VARIANTS[kind])), tx: (noise(x * .61 + 41, z * .61 + 7) - .5) * lean - BENT * Math.sin(rot) * Math.cos(rot), tz: (noise(x * .61 + 3, z * .61 + 29) - .5) * lean + BENT * Math.cos(rot), sy, g });   // BENT: the tip goes BENT x cos²(rot) of its height toward -x, never the other way
     const t = { x, y, z, r: D[0] * s * g, h: D[1] * s * sy, fy: D[2] * s * sy, fr: D[3] * s * (g + sy) / 2 }; trees.push(t); return t;
   };
   for (let gx = -W / 2 + 8; gx < W / 2 - 8; gx += 5) for (let gz = -H / 2 + 8; gz < H / 2 - 8; gz += 5) {
@@ -964,19 +966,11 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
   // Fine crossed-alpha grass is deliberately retired in both modes.
 
   // --- water ---
-  // Opaque candy-blue water and broad white ripple marks avoid reflected-sky noise.
+  // The sheets are built by water.js once the ground is final (below, after the tufts). Here the page's one random stream
+  // advances by what the old toon sheets drew (two materials; a disc, three ripple rings and their meshes per pond), so
+  // every later random (idle pose, bot aim) stays where it was.
   const waterNormal = texture('water_normal', { repeat: [5, 5], srgb: false });
-  const waterMat = waterNormal ? toonMaterial({ color: def.water, roughness: .12, metalness: .05, transparent: true, opacity: .9, normalMap: waterNormal, normalScale: new THREE.Vector2(.35, .35) }) : paintDetail(toonMaterial({ color: '#46cbe7' }), 'water');
-  const rippleMat = new THREE.MeshBasicMaterial({ color: '#d9fbff', transparent: true, opacity: .65, depthWrite: false });
-  for (const p of ponds) {
-    const wm = new THREE.Mesh(new THREE.CircleGeometry(1, 56), waterMat);
-    wm.rotation.x = -Math.PI / 2; wm.scale.set(p.rx * WATER_R, p.rz * WATER_R, 1); wm.position.set(p.x, p.level, p.z); group.add(wm);
-    for (let i = 0; i < 3; i++) {
-      const ripple = new THREE.Mesh(new THREE.RingGeometry(1.9 + i * .2, 1.96 + i * .2, 28, 1, .2, 1.8), rippleMat);
-      ripple.rotation.x = -Math.PI / 2; ripple.scale.set(1.6, .6, 1);
-      ripple.position.set(p.x - 3 + i * 3, p.level + .025, p.z - 3 + i * 2); group.add(ripple);
-    }
-  }
+  for (let i = 4 * (2 + 8 * ponds.length); i > 0; i--) Math.random();
 
   // --- tee pads, signs, baskets ---
   // props.js merges every tee mat, sign, basket and the tournament dressing into four meshes for the whole course. The
@@ -1058,10 +1052,11 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
       const ax = Math.abs(at4(turf, 2, x, z)), sx = at4(splats, 0, x, z);
       return Math.max(smooth(.25, .5, at4(turf, 3, x, z)) * smooth(.4, .52, ax) * (1 - smooth(.62, .85, ax)), smooth(.1, .28, sx) * (1 - smooth(.38, .55, sx)));   // the trail's 1 m strip, the apron and worn earth
     };
-    const tee = [], teeStarts = [], rim = [], rimStarts = []; let spots = tee;   // two meshes a hole: the tee's are culled behind the putt lens
+    const tee = [], teeStarts = [], rim = [], rimStarts = [], reeds = [], reedStarts = [], rrng = makeRng(seed + 1571); let spots = tee;   // two meshes a hole: the tee's are culled behind the putt lens
     // Each clump its own lean (to ~17 degrees), squat-and-wide to tall-and-narrow, and its own green: olive-yellow, lawn or a dark
     // blue-green, so no two read as one card stamped down (r3 ground: "repeated identical billboard cards").
-    const add = (x, z, s, dry) => { const wd = .7 + trng() * .6, ht = (.65 + trng() * .7) / Math.sqrt(wd), hue = trng(), v = .82 + trng() * .3;
+    const gold = def.id === 'bluff';   // Gull Point: dry golden grass, two clumps in three (hashed from the spot: no draw from the tufts' stream)
+    const add = (x, z, s, dry) => { if (gold && noise(x * 3.1 + 7, z * 3.1 + 3) < .6) dry = true; const wd = .7 + trng() * .6, ht = (.65 + trng() * .7) / Math.sqrt(wd), hue = trng(), v = .82 + trng() * .3;
       spots.push({ m: lay(x, meshY(x, z) - .02, z, trng() * 6.3, (trng() - .5) * .6, (trng() - .5) * .6, s * wd * (.9 + trng() * .2), s * ht, s * wd * (.9 + trng() * .2)),
         c: dry ? col.setRGB(1.05 + trng() * .2, .85 + trng() * .1, .5).clone() : (hue < .3 ? col.setRGB(1.12 * v, 1.04 * v, .66 * v) : hue < .55 ? col.setRGB(.72 * v, .86 * v, .78 * v) : col.setRGB(v, v, .92 * v)).clone() }); };   // a third of the fringe gone to seed, straw-olive
     // Grass the mower cannot reach at a trunk's foot (build-vs-build critics, trees: "trunks stuck into a lawn", "add irregular
@@ -1103,8 +1098,19 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
           for (let j = 3 + trng() * 7 | 0; j > 0; j--) { const b = trng() * 6.283, d = Math.sqrt(trng()) * (.1 + big * 1.1); add(x + Math.cos(b) * d, z + Math.sin(b) * d, big * (.4 + trng() * .7), dry && trng() < .7); } }
       }
       for (const t of trees) if (Math.hypot(t.x - h.basket[0], t.z - h.basket[1]) < 20) foot(t);   // and round the pin, in front of the putt lens
+      // Reeds and rushes at the waterline of this hole's ponds (research notes: "reeds and tall grasses on some edges"): the
+      // same blade clump stood 0.7-1.9 m tall and drawn narrow, in drifts a slow noise gathers along about half of the shore,
+      // from 60 cm up the bank to the first 25 cm of water; a third gone to straw. Their own stream (rrng) and their own mesh
+      // per hole, so the tee and rim sets keep their layout and their culling.
+      reedStarts.push(reeds.length);
+      for (const p of h.ponds) for (let k = 0; k < 7000; k++) {
+        const a = rrng() * 6.283, r = .55 + rrng() * .8, x = p.x + Math.cos(a) * r * p.rx, z = p.z + Math.sin(a) * r * p.rz, d = p.level - meshY(x, z), pick = rrng(), tall = rrng(), hue = rrng(), yaw = rrng() * 6.3;
+        if (d < -.6 || d > .25 || pick > smooth(.5, .68, noise(x / 6 + 211, z / 6 + 97)) * (1 - .6 * smooth(-.15, -.6, d))) continue;
+        const ht = .6 + tall * tall * 1.1, wd = .22 + hue * .2, v = .5 + hue * .3;
+        reeds.push({ m: lay(x, Math.min(meshY(x, z), p.level) - .05, z, yaw, (tall - .5) * .25, (hue - .5) * .25, wd, ht, wd), c: (pick * 97 % 1 < .3 ? col.setRGB(1.5 * v, 1.25 * v, .6 * v) : col.setRGB(.8 * v, v, .62 * v)).clone() });
+      }
     }
-    perHole(tuftGeo, rimMat, tee, teeStarts); perHole(tuftGeo, rimMat, rim, rimStarts);
+    perHole(tuftGeo, rimMat, tee, teeStarts); perHole(tuftGeo, rimMat, rim, rimStarts); if (reeds.length) perHole(tuftGeo, rimMat, reeds, reedStarts);
   }
   {
     // Fallen leaves and twigs on the putting circle's litter, as geometry: a leaf is 4 triangles, cupped (its edges curl up
@@ -1153,6 +1159,9 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
     perHole(leafGeo, leafMat, spots, starts);
   }
   } finally { Math.random = R0; }
+  // Water (water.js): one sheet per pond cut from the terrain grid, on its own id stream like the block above.
+  let water; { const R1 = Math.random; Math.random = makeRng(seed * 53 + 977); try { water = buildWater({ ponds, pos, W, H, segX, segZ, trees, height, def, quality, ripple: waterNormal, hide: [carpet] }); } finally { Math.random = R1; } }
+  if (water.meshes.length) group.add(...water.meshes); waters.push(...water.meshes);
 
   // --- sky, lights, fog ---
   // Two suns on purpose. The key light stands high (def.sun[0], 24-42°) so open turf takes most of its strength and
@@ -1281,7 +1290,7 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
       const fly = quality === 'low' ? THREE.MathUtils.smoothstep(view.y - FOG.shape.w, 3, 4.5) * (1 - k) : 0; if (fly > 0) Object.assign(FOG.air, { x: FLY_AIR[0], y: FLY_AIR[1], z: FLY_AIR[2] * fly, w: FLY_AIR[3] });   // and from the air (the flyover drone, 4.5 m+ over the ground; 5.3 m at the intro frame): FLY_AIR; the tee's eye stays under 3 m, so its frame keeps the tee's crisp air
       const PH = quality === 'low' ? P.hazeLite : P.haze; const ft = i => 1 + (FLY_AIR[4 + i] - 1) * fly; Object.assign(FOG.haze, { r: haze.r * m(1, PH[0]) * ft(0), g: haze.g * m(1, PH[1]) * ft(1), b: haze.b * m(1, PH[2]) * ft(2) }); Object.assign(FOG.warm, { r: warm.r * m(1, P.warm[0]), g: warm.g * m(1, P.warm[1]), b: warm.b * m(1, P.warm[2]) }); const gl = m(1, P.glow); Object.assign(FOG.glow, { r: glow.r * gl, g: glow.g * gl, b: glow.b * gl }); treeAir.value = Math.max(k, fly * FLY_AIR[7]); treeKeep.value = m(0, P.keep); sun.intensity = def.sun[4] * m(1, P.sun); sun.shadow.radius = m(2, P.soft); Object.assign(SOFT, quality === 'low' ? { x: P.shade[0] * k, y: P.shade[1], z: P.shade[2] * k } : { x: 0, z: 0 }); hemi.intensity = 1.5 * m(1, P.fill[0]); scene.environmentIntensity = .5 * m(1, P.fill[1]); gapHole.value.z = m(1.5, P.cut); gapAim.value.w = m(.4, P.aim); gapReach.value.set(m(15, P.reach[0]), m(35, P.reach[1]), m(3.2, P.reach[2])); }   // the putt's canopy gaps (PUTT_AIR.cut, .aim, .reach); the tee and flyover keep 1.5, .4, 15-35 m and 3.2 m cells
     windClock.value=t; sky.material.uniforms.time.value = t;
-    if (waterNormal) { waterNormal.offset.x = t * .02; waterNormal.offset.y = t * .013; }
+    water.update(t, world.wind);
     if (focus) { place(sun, focus, extent * 2 / sm);   // the near cascade sits 5 m ahead of the focus, so it covers the putt's basket and the lawn in front of the tee
       if (near) { aim.set(nearFocus.x - (view?.x ?? nearFocus.x), 0, nearFocus.z - (view?.z ?? nearFocus.z)); const l = aim.length(); [FLECK.x, FLECK.y] = place(near, aim.multiplyScalar(l > .1 ? 5 / l : 0).add(nearFocus), nearTexel); } }
   };
