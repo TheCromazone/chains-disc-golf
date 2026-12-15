@@ -27,7 +27,11 @@ const FLAT = { height: () => 0, normal: () => [0, 1, 0], treesNear: () => [], ba
 export function playsLike(params, wind, dist, elev = 0) {
   const [dx, dz] = params.dir, [x0, , z0] = params.pos, k = elev / dist, l = Math.hypot(1, k), p = { ...params, pos: [x0, 1.15, z0] };
   const here = simulate(p, { ...FLAT, wind, height: (x, z) => k * ((x - x0) * dx + (z - z0) * dz), normal: () => [-k * dx / l, 1 / l, -k * dz / l] }, { maxT: 12 }).result.thrown;
-  return here < 5 ? null : dist * simulate(p, FLAT, { maxT: 12 }).result.thrown / here;
+  if (here < 5) return null;
+  // Held within 15% of the hole's length of the PDGA course-design rule (3 m of length per metre of climb): one flat line flown
+  // into an 8% grade grounds early and called a 112 m hole "plays 199 m"; a real thrower lifts the launch. The sim's share is the wind.
+  const rule = dist + 3 * elev, sim = dist * simulate(p, FLAT, { maxT: 12 }).result.thrown / here;
+  return Math.max(rule - .15 * dist, Math.min(rule + .15 * dist, sim));
 }
 
 // The putt's line (and any throw from inside the circle): the flight cut where it reaches the basket's plane, flown in an open

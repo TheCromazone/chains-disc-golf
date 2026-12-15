@@ -112,6 +112,7 @@ console.log('80 m plays like: flat', pl(0).toFixed(1), '· 4.8 m up', pl(4.8).to
 assert(Math.abs(pl(0) - 80) < 1e-9);
 assert(pl(4.8) > 84 && pl(-4.8) < 77 && pl(0, [0, -6]) > 84, 'the hill and the wind change what the hole plays');
 assert.equal(playsLike({ ...lie, power: .02 }, [0, 0], 80, 0), null, 'a throw that goes nowhere says nothing');
+assert(playsLike(lie, [0, 0], 112, 9) <= 112 + 27 + .15 * 112 + 1e-9, 'a steep climb stays near the 3-to-1 rule (Cedar Meadows hole 1 read "plays 199 m")');
 
 // Online: a throw request with any mould is accepted by the host (protocol.js reads the same rack).
 const g = { sessionId: 's', holeIdx: 0, cur: 0, players: [{ peerId: 'guest', strokes: 0 }] };
