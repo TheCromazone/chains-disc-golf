@@ -13,6 +13,7 @@ import { clearFraction, pushOut } from './cam-collide.js';
 import { createPuffs } from './puffs.js';
 import { createCelebration } from './celebration.js';
 import { createWindFx } from './wind.js';
+import { puttStyle, puttPref } from './putt-style.js';
 import { createShotGuide } from './shot-guide.js';
 import { suggestPower, basketLine, puttPower, playsLike } from './shot-planning.js';
 import { createFlightTrail } from './flight-trail.js';
@@ -500,6 +501,7 @@ function setupTurn(idx) {
   // a drive watched from the aim camera (a bot's, a guest's) starts at the back of the pad: the athlete waits there for the run-up
   for (const q of G.players) q.runUp = false;
   if (!isMine(p) && dist > RUNUP.min && runUpClear(lie, [Math.cos(G.aim.yaw), Math.sin(G.aim.yaw)])) { p.runUp = true; p.char.setThrow('xstep'); p.char.setPhase(0); }
+  p.char.setPutt?.(puttStyle(dist, isMine(p) ? puttPref() : 'auto'));   // how a putt from here is made (push, spin, step, upshot): src/putt-style.js
   if (fresh) p.char.snap?.(p.runUp ? null : G.throwType);   // already in the stance for the throw picked above (the run-up's standing start is a throw pose)
   if (p.isBot) { UI.setControlsEnabled(false); preview.visible = false; if (iControl(p)) botTurn(p); else UI.waiting(`${p.name} is throwing…`); }
   else if (isMine(p)) { UI.setControlsEnabled(true); UI.waiting(null); preview.visible = true; if (G.mode === 'local' && G.players.filter(q => !q.isBot).length > 1) UI.toast(`${p.name}'s throw`, `${Math.round(dist)} m to the basket`, 1600); }
@@ -684,6 +686,7 @@ function resolveThrow(pi, r, f = null) {
   const good = r.holed ? p.strokes <= h.par : title === 'Nice shot!';
   if (good) { UI.react('good'); for (const q of G.players) if (q !== p) q.char.react?.('clap'); }
   else if (bad) { UI.react('bad'); sfx.womp(); sfx.voice(r.ob ? 'ob' : 'bad'); p.char.react?.('slump'); }
+  else if (f?.missReaction) p.char.react?.('dismay');   // a chain-out or lip-out: the hands go to the head
   else if (r.holed) sfx.claps();
   if (pickup) { p.done = true; p.scores[G.holeIdx] = h.par + 6; title = 'Picked up'; sub = `max score for the hole (${h.par + 6})`; }   // a fixed cap, even when the last throw went out of bounds
   p.lieDist = distToBasket(p.lie[0], p.lie[2]);

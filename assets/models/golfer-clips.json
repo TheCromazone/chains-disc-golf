@@ -27,13 +27,13 @@
     },
     "backhand_io_left": {
       "file": "assets/models/golfer-backhand_io_left.glb",
-      "bytes": 21508,
+      "bytes": 21512,
       "duration": 1,
       "meshes": 0
     },
     "backhand_left": {
       "file": "assets/models/golfer-backhand_left.glb",
-      "bytes": 21504,
+      "bytes": 21508,
       "duration": 1,
       "meshes": 0
     },
@@ -45,13 +45,13 @@
     },
     "backhand_oi_left": {
       "file": "assets/models/golfer-backhand_oi_left.glb",
-      "bytes": 21508,
+      "bytes": 21512,
       "duration": 1,
       "meshes": 0
     },
     "blade": {
       "file": "assets/models/golfer-blade.glb",
-      "bytes": 21232,
+      "bytes": 21228,
       "duration": 1,
       "meshes": 0
     },
@@ -75,7 +75,7 @@
     },
     "forehand": {
       "file": "assets/models/golfer-forehand.glb",
-      "bytes": 21504,
+      "bytes": 21500,
       "duration": 1,
       "meshes": 0
     },
@@ -169,6 +169,30 @@
       "duration": 1,
       "meshes": 0
     },
+    "putt_spin": {
+      "file": "assets/models/golfer-putt_spin.glb",
+      "bytes": 21504,
+      "duration": 1,
+      "meshes": 0
+    },
+    "putt_spin_left": {
+      "file": "assets/models/golfer-putt_spin_left.glb",
+      "bytes": 21504,
+      "duration": 1,
+      "meshes": 0
+    },
+    "putt_step": {
+      "file": "assets/models/golfer-putt_step.glb",
+      "bytes": 21504,
+      "duration": 1,
+      "meshes": 0
+    },
+    "putt_step_left": {
+      "file": "assets/models/golfer-putt_step_left.glb",
+      "bytes": 21504,
+      "duration": 1,
+      "meshes": 0
+    },
     "scoober": {
       "file": "assets/models/golfer-scoober.glb",
       "bytes": 21228,
@@ -207,7 +231,7 @@
     },
     "walk": {
       "file": "assets/models/golfer-walk.glb",
-      "bytes": 16940,
+      "bytes": 16944,
       "duration": 1,
       "meshes": 0
     },
@@ -219,7 +243,7 @@
     },
     "xstep": {
       "file": "assets/models/golfer-xstep.glb",
-      "bytes": 21364,
+      "bytes": 21496,
       "duration": 1,
       "meshes": 0
     },

@@ -100,8 +100,9 @@ export function createCharacter(opts = {}) {
   let kept = false, snapN = 0;   // keepTravel(): the throw's travel moved into the group's position; snapN: snap() frames left
   const apply = () => { for (const j of JOINTS) joints[j].rotation.set(cur[j][0], cur[j][1], cur[j][2]); root.position.set(0, ROOT_Y + cur.rootY, 0); };
   const frames = new Map(), _gi = new THREE.Quaternion();
+  let puttAs = 'putt'; const styled = t => t === 'putt' ? puttAs : t;   // the way a putt is made from this lie (gltf-player.js setPutt)
   function releaseFrame(t) {
-    if (phase === null) { aimType = t; gripHit = true; }
+    t = styled(t); if (phase === null) { aimType = t; gripHit = true; }
     const key = t + (lefty ? '_left' : ''); if (frames.has(key)) return frames.get(key);
     let pose = poseAt(keysFor(t), .62); if (lefty) pose = mirrorPose(pose);
     for (const j of JOINTS) joints[j].rotation.set(pose[j][0], pose[j][1], pose[j][2]);
@@ -115,14 +116,14 @@ export function createCharacter(opts = {}) {
 
   return {
     group: g, hand: lefty ? L.hand : R.hand, elbow: lefty ? L.elbow : R.elbow, headY: 1.39*tall, joints, avatar: a, source: 'procedural', releaseFrame, clips: ['idle','practice',...Object.keys(K),'celebrate','slump','walk'], faceParts: face.parts, setFace: face.setFace,
-    setThrow(t) { throwType = t; },
+    setPutt(style) { puttAs = style; }, setThrow(t) { throwType = styled(t); },
     setPhase(p) { if (p === null || phase === null) kept = false; phase = p; if(p!==null)mood=null; },                       // null = idle
     keepTravel() { if (phase === null || kept) return; g.updateMatrixWorld(true); const a = root.getWorldPosition(new THREE.Vector3()); root.position.x = root.position.z = 0; g.updateMatrixWorld(true); const b = root.getWorldPosition(new THREE.Vector3()); g.position.x += a.x - b.x; g.position.z += a.z - b.z; kept = true; },
     react(name) { mood={name,t:0};phase=null; },
     play(name) { locomotion=name;phase=null;mood=null;time=0; },
     getPhase() { return phase ?? (aimFrames >= 2 ? 0 : null); },
     carry() { carryHit = true; },
-    snap(aim = null) { snapN = 6; if (aim) { aimHit = gripHit = true; aimFrames = grips = 1; aimType = aim; } },   // moved to a new spot or cut to his turn: the pose there (the stance for aim) shows at once (gltf-player.js)
+    snap(aim = null) { snapN = 6; if (aim) { aimHit = gripHit = true; aimFrames = grips = 1; aimType = styled(aim); } },   // moved to a new spot or cut to his turn: the pose there (the stance for aim) shows at once (gltf-player.js)
     update(dt) {
       time += dt; aimFrames = aimHit ? aimFrames + 1 : 0; aimHit = false; grips = gripHit ? grips + 1 : 0; gripHit = false; carries = carryHit ? carries + 1 : 0; carryHit = false;
       let target;

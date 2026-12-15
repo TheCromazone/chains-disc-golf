@@ -87,7 +87,10 @@ function pose(s, warm) {
     // the throwing hand (R) is placed in world axes from its shoulder (the disc travels along the target line), the off hand
     // in the chest's own axes (it hangs and swings with the torso); both as offsets, so every target is within reach
     const S = add(spineP, apply(chestM, RIG['sh' + side])), roll = s['roll' + side] * D, off = v => side === 'R' ? add(S, v) : add(S, apply(chestM, v));
-    const hand = off(s['hand' + side]), elbowHint = off(s['elbow' + side]);
+    // tuckL (a beat channel, 0 unless a beat sets it): the off hand held in front of its own hip while the chest turns over it (the
+    // footage's off arm stays against the side through the pull; in the chest's axes it swung round with the shoulders)
+    const tuck = side === 'L' && s.tuckL > 0 ? s.tuckL : 0, hipFront = tuck && add(add(rootP, apply(rootM, RIG.hipL)), apply(rootM, [-.06, -.03, -.10]));
+    const hand = tuck ? add(scale(off(s.handL), 1 - tuck), scale(hipFront, tuck)) : off(s['hand' + side]), elbowHint = off(s['elbow' + side]);
     const arm = p => { const m = mul(chestM, euler([p[0], p[1], p[2]])), E = add(S, apply(m, RIG['el' + side])), H = add(E, apply(mul(m, euler([p[3], roll, 0])), RIG.hand)); return { E, H }; };
     // untwist (a beat channel, 0 unless a beat sets it): a near-straight arm leaves the upper arm's roll about its own bone free,
     // and the reach-back drifted to ~170 deg of it, which the skin shows as a candy-wrapper shoulder and a thin stretched sleeve
@@ -162,7 +165,7 @@ const warmFrom = family => { const r = readyPose(family, 0, RIGS.glb); return { 
 const BH = [
   { t: 0, at: [0, -.08, 0], pelvis: [-7, 70, 0], chest: [-17, 80, 6], head: [-16, -100, -7],
     handR: [-.23, 0, .53], elbowR: [.04, -.02, .29], rollR: 0, handL: [-.04, -.58, -.10], elbowL: [-.03, -.29, .02], rollL: 0,
-    soleR: [-.14, 0, -.38], footR: 70, soleL: [-.27, 0, .29], footL: 70, untwistR: 0 },
+    soleR: [-.14, 0, -.38], footR: 70, soleL: [-.27, 0, .29], footL: 70, untwistR: 0, tuckL: 0 },
   // r3 athlete c3 (all four m-throw critics: "frames 1-4 hold almost the same pose for 0.45 s", "a static hold, not a coil",
   // "no wrap across the chest"): the address already reaches 56 cm across the chest, so the old windup moved the hand ~10 cm
   // and turned the chest 54 deg over the whole .9 s a bot takes. Now the disc first comes in to the chest, elbow out (.12: the
@@ -184,11 +187,18 @@ const BH = [
   // shorter with the elbow hinted down (~150 deg, soft, not locked) and the disc ~5 cm lower, toward the trailing hip; from the
   // full coil the hips open ~30 deg ahead of the chest (the chest holds ~205 deg world through the plant) while the elbow drops
   // under the shoulder and leads, the disc trailing up behind it, so strip frame 3 is a bent, loaded arm and frame 4 the pocket
-  { t: .30, pelvis: [-10, 106, -2], chest: [-22, 108, 4], head: [4, -86, 0],
-    handR: [-.31, -.11, .50], elbowR: [-.15, -.10, .27], handL: [.18, -.30, -.32], elbowL: [-.05, -.24, -.16], untwistR: .1 },
-  { t: .35, at: [-.035, -.13, .12], pelvis: [-10, 70, -2], chest: [-22, 140, 4], head: [4, -90, 0],
-    handR: [-.17, -.15, .29], elbowR: [.02, -.20, .10], handL: [.17, -.30, -.29], elbowL: [-.05, -.24, -.15],
-    soleR: [-.11, .035, -.39], footR: 86, untwistR: .1 },
+  // ---- Fable pass: the drive re-timed against a pro's backhand measured from 1000 fps footage (tools/measure-drive.mjs prints
+  // each tell beside the pro's number; the notes above and just below say how each POSE was arrived at, their times are the
+  // old ones). Before: the reach-back peaked .49 s before the release and .27 s BEFORE the plant, the pocket was held from the
+  // plant on, the hand slowed into the release (15 m/s 30 ms before it, 6 at it), the arm left bent 77 deg, the head was round
+  // on the target by the pocket, the off hand rode at the sternum, the front knee was still bent 37 deg at the hit and the
+  // stride was .72 m. Now, in the order the footage shows: the front foot strides out and plants closed with the knee bent
+  // (.40, ~.2 s before the release) while the disc is still going BACK; the reach-back peaks after it (.475, ~.13 s out) with
+  // the head turned down the reach-back line; the hips open first (.515), the elbow leads the disc in across the chest (.542
+  // the far pec, .598 out in front of the near one with the elbow ~90 deg) while the head stays back and the off hand tucks in front of the off-side hip; nearly
+  // all the hand's speed arrives in the last ~25 ms; the arm leaves long (.62) over a front leg posting up straight, runs on
+  // along the line (.65) and wraps at once instead of holding out; the rear toe drags through the hit, leaves at ~+.14 s
+  // (.755) and swings through to land ahead (.93) as the body pivots ~160 deg over the front heel.
   // g20 (side-on run-up camera; m-throw: "no change in hip rotation between frames", "hips and chest turn together"): in profile
   // the hip lead reads as the hips driving out over the plant while the trunk stays back, so from the plant the pelvis travels
   // ~4 cm further toward the target and leans ~5 deg less over it (the chest, the arm and the feet are unchanged)
@@ -204,18 +214,6 @@ const BH = [
   // leg posts up into a brace (8 cm further toward the target and 3 cm higher by the hit, a little more after it), so the
   // rear leg straightens behind with its heel up and the throw pivots over the plant instead of lunging; only the translation
   // changes (the hips', chest's and arm's angles are as they were, and the release key keeps its pinned arm and torso)
-  { t: .40, at: [-.03, -.12, -.01], pelvis: [-4, 42, -1], chest: [-17, 130, 2], head: [0, -102, 0],
-    handR: [-.02, -.10, .15], elbowR: [.06, -.03, -.26], handL: [.15, -.27, -.21], elbowL: [-.05, -.23, -.11],
-    soleR: [-.10, 0, -.42], footR: 80, soleL: [-.27, 0, .29], footL: 70, rollR: 8, untwistR: .03 },
-  { t: .45, at: [-.02, -.12, -.045], pelvis: [-4, 38, 0], chest: [-16, 126, 1], head: [0, -100, 0],
-    handR: [-.05, -.12, .145], elbowR: [.07, -.08, -.25], handL: [.15, -.25, -.19], elbowL: [-.04, -.22, -.10], rollR: 10, untwistR: 0 },
-  { t: .5, pelvis: [-5, 36, 0], chest: [-16, 114, 0], head: [0, -94, 0], handR: [-.11, -.12, .12], elbowR: [.06, -.085, -.25] },
-  { t: .53, pelvis: [-6, 35, 0], chest: [-16, 102, 0], head: [0, -88, 0], handR: [-.16, -.115, .07], elbowR: [.05, -.09, -.26], soleL: [-.27, 0, .28], footL: 60 },   // the rear heel turns in as the hips fire (a sole's y is its lowest point: the toe stays down)   // the disc swings in front of the sternum, not through the shoulder
-  { t: .565, at: [-.01, -.10, -.07], pelvis: [-8, 34, 0], chest: [-15, 84, -2], head: [0, -76, 0],
-    handR: [-.23, -.10, -.06], elbowR: [.06, -.09, -.26], handL: [.04, -.32, -.14], elbowL: [-.06, -.25, -.06], rollR: 20 },
-  { t: .62, at: [0, -.085, -.09], pelvis: [-7, 30, 0], chest: [-14, 64, -6], head: [0, -60, 0],
-    handR: [-.04, -.12, -.48], elbowR: [.04, -.08, -.22], handL: [-.02, -.36, -.08], elbowL: [-.07, -.25, .0], rollR: 30 },
-  { t: .66, soleL: [-.28, .01, .26], footL: 48, handR: [.04, -.10, -.50], elbowR: [.02, -.07, -.24] },   // the rear foot pivots on its ball as the hips finish opening; the arm flies on along the line
   // r3 athlete c1 (all four m-throw critics: "both arms open into a rigid T / airplane spread after the release, the off arm
   // mirrors the throwing arm"): the throwing elbow folds once the hand passes the far shoulder, so the arm wraps high round
   // the body instead of sweeping out flat at full length, and the off arm stays tucked, elbow bent with the forearm across
@@ -232,27 +230,47 @@ const BH = [
   // so it sweeps round the body at shoulder height instead of folding in to the far shoulder
   // g20 c2: once the rear foot swings in beside the front one (.82-1) the pelvis stands 4-5.5 cm taller still: 8 cm down over
   // feet that close, both knees bowed out and strip frame 7 still read as a squat
-  { t: .7, at: [-.015, -.065, -.13], pelvis: [-8, 6, 0], chest: [-12, 34, -6], head: [0, -36, 0],
-    handR: [.08, -.04, -.54], elbowR: [.04, -.02, -.27], handL: [.06, -.34, -.14], elbowL: [-.08, -.24, -.02],
-    soleL: [-.30, .04, .20], footL: 32, footR: 80 },
   // r9 athlete c2 (m-throw critics: "the arm snaps overhead at the end"; DGM's arm carries on round the front of the body at
   // shoulder height): after the hit the hand stays a few cm under the shoulder and nearly at full reach as the chest turns past
   // square, instead of rising 12-16 cm over it (seen from the run-up camera on his chest side, that read as the arm thrown over his head)
-  { t: .76, soleL: [-.33, .07, .04], footL: 20, handR: [.19, -.03, -.52], elbowR: [.10, -.02, -.26] },   // ...and only then lets go and swings round the posted front leg
   // g18 c2 (m-throw: "the arm ends stretched out behind him", "no wrap"): the hand swept on round to 26 cm behind the right
   // shoulder at full reach. Now the elbow folds once the arm is across the front (.8) and the hand wraps round to the far
   // shoulder, 12 cm outside and ~18 cm behind it (.9-1), the upper arm across the chest: the camera behind him sees the forearm
   // round his far shoulder (tucked just in front of it, the arm vanished behind his back)
-  { t: .82, at: [-.07, -.04, -.26], pelvis: [-9, -28, 0], chest: [-12, 0, -2], head: [4, 8, 0],
-    handR: [.48, -.03, -.30], elbowR: [.25, -.02, -.15], handL: [.10, -.32, -.16], elbowL: [-.08, -.24, -.02],
-    soleL: [-.38, .15, -.30], footL: 4, footR: 34 },
-  { t: .86, handR: [.36, -.03, .14], elbowR: [.22, -.02, .04] },
-  { t: .9, at: [-.13, -.03, -.36], pelvis: [-8, -46, 0], chest: [-12, -30, 0], head: [6, 26, 0],
-    handR: [.04, -.03, .46], elbowR: [.08, -.02, .24], handL: [.10, -.34, -.14], elbowL: [-.08, -.25, -.02],
-    soleL: [-.40, 0, -.62], footL: -24, footR: 4 },
-  { t: 1, at: [-.16, -.025, -.40], pelvis: [-8, -50, 0], chest: [-10, -32, 0], head: [5, 28, 0],
+  { t: .27, soleR: [-.14, .03, -.39] },   // the front foot strides out: a .96 m stride at the plant (the footage's is ~1.1 m; longer still and the rig's ankle-less feet tip onto their edges)
+  { t: .30, at: [-.03, -.125, .07] },
+  { t: .33, soleR: [-.12, .08, -.52], footR: 78 },
+  { t: .35, at: [-.035, -.15, .02], pelvis: [-9, 100, -2], chest: [-21, 92, 4], head: [2, -88, 0],
+    handR: [-.04, -.10, .42], elbowR: [.02, -.10, .22], handL: [.17, -.32, -.32], elbowL: [-.05, -.24, -.15], untwistR: 0 },
+  { t: .40, at: [-.03, -.175, -.12], pelvis: [-8, 100, -2], chest: [-22, 99, 4], handR: [-.17, -.10, .48], elbowR: [-.06, -.09, .26],
+    soleR: [-.10, 0, -.66], footR: 80, soleL: [-.27, 0, .29], footL: 70, tuckL: 0, untwistR: .05 },
+  { t: .475, at: [-.02, -.18, -.16], pelvis: [-8, 96, -2], chest: [-22, 111, 4], head: [4, -84, 0],
+    handR: [-.31, -.11, .52], elbowR: [-.15, -.10, .28], handL: [.17, -.30, -.29], elbowL: [-.08, -.26, -.06], rollR: 0, untwistR: .1, tuckL: .6 },
+  { t: .515, at: [-.015, -.17, -.23], pelvis: [-6, 74, -1], chest: [-21, 116, 3], head: [2, -78, 0],
+    handR: [-.17, -.15, .29], elbowR: [.02, -.20, .10], elbowL: [-.13, -.27, .04], untwistR: .1, tuckL: .9 },
+  { t: .53, soleL: [-.27, 0, .27], footL: 60 },   // the rear heel turns in as the hips fire (a sole's y is its lowest point: the toe stays down)
+  { t: .542, at: [-.012, -.15, -.27], pelvis: [-5, 56, -1], chest: [-17, 112, 2], head: [0, -72, 0],
+    handR: [-.02, -.10, .15], elbowR: [.06, -.03, -.26], rollR: 8, untwistR: .03 },
+  { t: .566, pelvis: [-5, 44, 0], chest: [-16, 98, 0], head: [0, -68, 0],
+    handR: [-.16, -.115, .04], elbowR: [.05, -.09, -.26], rollR: 12, untwistR: 0 },
+  { t: .598, at: [-.006, -.075, -.32], pelvis: [-7, 34, 0], chest: [-15, 80, -2], head: [0, -64, 0],
+    handR: [-.33, -.10, -.20], elbowR: [.02, -.08, -.29], rollR: 20 },
+  { t: .62, at: [0, -.04, -.34], pelvis: [-7, 30, 0], chest: [-14, 64, -6], head: [0, -60, 0],
+    handR: [-.03, -.12, -.54], elbowR: [.04, -.08, -.27], handL: [-.02, -.36, -.08], elbowL: [-.13, -.27, .04], rollR: 30, soleL: [-.27, 0, .10], footL: 48, tuckL: .9 },
+  { t: .64, handR: [.05, -.10, -.63], elbowR: [.03, -.05, -.31] },   // the arm runs on along the line to full reach...
+  { t: .665, handR: [.20, -.07, -.59], elbowR: [.10, -.04, -.29] },   // ...and is carried round with the chest at once
+  { t: .70, at: [-.015, -.025, -.42], pelvis: [-8, 2, 0], chest: [-12, 28, -6], head: [0, -30, 0],
+    handR: [.36, -.04, -.48], elbowR: [.18, -.02, -.24], soleL: [-.28, 0, -.02], footL: 36, footR: 74, tuckL: .7 },
+  { t: .755, at: [-.04, -.025, -.48], pelvis: [-8, -14, 0], chest: [-12, 6, -4], head: [2, -8, 0],
+    handR: [.50, -.03, -.26], elbowR: [.26, -.02, -.13], handL: [-.20, -.42, .0], elbowL: [-.13, -.25, .02], soleL: [-.30, .03, -.12], footL: 26, footR: 56, tuckL: 0 },
+  { t: .82, at: [-.07, -.035, -.54], pelvis: [-9, -32, 0], chest: [-12, -8, -2], head: [4, 10, 0],
+    handR: [.38, -.03, .14], elbowR: [.22, -.02, .04], handL: [-.10, -.40, -.08], elbowL: [-.11, -.25, .0], soleL: [-.38, .16, -.50], footL: 2, footR: 28 },
+  { t: .88, handR: [.06, -.03, .46], elbowR: [.08, -.02, .24] },
+  { t: .93, at: [-.13, -.03, -.64], pelvis: [-8, -52, 0], chest: [-12, -30, 0], head: [6, 26, 0],
+    handL: [.08, -.36, -.14], elbowL: [-.08, -.25, -.02], soleL: [-.40, 0, -.90], footL: -26, footR: 0 },
+  { t: 1, at: [-.15, -.025, -.67], pelvis: [-8, -58, 0], chest: [-10, -32, 0], head: [5, 28, 0],
     handR: [-.04, -.05, .44], elbowR: [.04, -.03, .24], handL: [.06, -.38, -.12], elbowL: [-.08, -.26, -.02],
-    soleL: [-.40, 0, -.62], footL: -28, footR: 0 },
+    soleL: [-.40, 0, -.90], footL: -30, footR: -8 },
 ];
 
 // ============ the x-step run-up (bots, remote players) ============
@@ -297,8 +315,12 @@ const XSTEP = merge([
   // toe, heel up, the "kick"), so strip frame 2 has both feet down in the X and only frame 3 a low reach to the plant
   { t: .30, at: [0, -.11, 1.12], pelvis: [-8, 38, 0], chest: [-20, 22, 0], head: [2, -44, 0],
     handR: [-.22, -.16, -.08], elbowR: [.04, -.22, .08] },
-  { t: .46, at: [.02, -.10, .80], pelvis: [-8, 70, -1], chest: [-20, 36, 2], head: [4, -62, 0],
-    handR: [-.16, -.10, .24], elbowR: [.02, -.17, .14], handL: [.16, -.30, -.30], untwistR: 0 },
+  // Fable pass (footage: the disc stays at the belly, then the off-side hip, in both hands until ~.38 s before the release, when
+  // the off hand lets go and the backswing starts; it used to leave the chest at .46 and peak at .70, half a second early):
+  // the arm now holds the disc at the off-side hip through the cross-step (.46-.74) and starts back as the plant foot leaves
+  // (.74-.86), still reaching as the drive takes over (its reach-back peaks after the plant, .46)
+  { t: .46, at: [.02, -.10, .80], pelvis: [-8, 72, -1], chest: [-20, 26, 2], head: [4, -60, 0],
+    handR: [-.22, -.30, .08], elbowR: [-.01, -.26, .10], handL: [.12, -.36, -.26], untwistR: 0 },
   // r3 athlete c2 (both m-throw critics: "the reach-back is frozen: the disc holds one shoulder-height spot behind him for
   // four frames while only the legs step", "no coil before the throw"): the arm now travels, from the tuck at the chest
   // (.46) through half way back at the cross-step (.62) to a full, slightly low extension behind with the chest turned past
@@ -308,19 +330,19 @@ const XSTEP = merge([
   // saw pointing into its lens at half its length, low by the hip. It now leaves the chest from .46, is straight by .62 and holds
   // a full reach at shoulder height ~30 deg off the line behind the trailing side through the plant (reads at ~85% of its length).
   // Tried and dropped: bending the elbow to lead from the plant (.40) - from that camera it read as the disc held at the hip again.
-  { t: .62, at: [-.02, -.09, .56], pelvis: [-9, 90, -1], chest: [-22, 64, 3], head: [2, -80, 0], handR: [-.26, -.10, .46], elbowR: [-.09, -.12, .26], untwistR: .1 },
+  { t: .62, at: [-.02, -.09, .56], pelvis: [-9, 90, -1], chest: [-22, 18, 3], head: [2, -70, 0], handR: [-.25, -.33, .24], elbowR: [-.03, -.27, .12], handL: [.10, -.38, -.26] },
   // g18 c2 (m-throw 0/2: "a rigid T-arm held for strip frames 2-4 while the legs x-step"): the full coil is one moment, at .73
   // (strip frame 2 at .79 is just past it), hips turned furthest back; from there the hips open and the elbow starts the pull into
   // the drive's .35 (frame 3) at up to 4 cm a frame
   // g18 final: the strip samples the x-step at .54/.71/.92 (drive.json events), so the coil peaks at .70 with the soft, lower
   // reach of the drive's .30, and from .86 the hips open while the chest holds and the elbow drops to lead
-  { t: .70, pelvis: [-9, 100, -1], chest: [-26, 106, 4], head: [3, -84, 0], handR: [-.31, -.11, .50], elbowR: [-.15, -.10, .27] },
+  { t: .74, pelvis: [-9, 98, -1], chest: [-23, 34, 3], head: [3, -80, 0], handR: [-.22, -.29, .26], elbowR: [-.03, -.25, .13] },
   { t: .72, at: [-.025, -.085, .42] },
   { t: .8, at: [-.03, -.10, .27] },
-  { t: .86, pelvis: [-9, 82, -1], chest: [-25, 126, 4], head: [3, -88, 0], handR: [-.23, -.135, .385], elbowR: [-.05, -.17, .20] },
+  { t: .86, pelvis: [-9, 100, -1], chest: [-23, 70, 4], head: [3, -86, 0], handR: [-.13, -.15, .40], elbowR: [-.02, -.13, .23], handL: [.16, -.33, -.31], untwistR: .03 },
   { ...coil, t: 1 }, { ...stateAt(BH, PAST.t), t: PAST.at },
 ], step('R', 0, [.12, 0, 1.52], .24, [.14, 0, .66], 22, 50), step('L', .28, [-.12, 0, 1.64], .56, [-.27, 0, .29], 22, 70, [.24, .68, .06]),
-  step('R', .74, [.14, 0, .66], 1, coil.soleR, 50, null, [.04, .18, .06], false));
+  step('R', .74, [.14, 0, .66], 1, coil.soleR, 50, null, [.04, .06, .07], false));
 
 // ============ the putt ============
 // A push putt from the staggered stance (throwing-side foot a half step ahead, square to the pin): the knees load with the
@@ -364,6 +386,46 @@ const PUTT_STROKE = [...PUTT.filter(b => b.t <= .62),
   { t: .8, at: [0, -.01, -.10], pelvis: [-4, 6, 0], chest: [-4, 0, 0], head: [4, 0, 0], handR: [-.16, .0, -.60], elbowR: [-.04, -.03, -.30],
     handL: [-.12, -.49, -.01], elbowL: [-.08, -.27, .03], soleL: [-.24, .03, -.12] },
   { t: 1, at: [0, -.02, -.10], handR: [-.16, -.02, -.60], elbowR: [-.04, -.05, -.30], handL: [-.12, -.50, -.01], soleL: [-.24, .015, -.12] }];
+
+// ============ the other putting styles (real-world notes, section 5; picked by distance in src/putt-style.js) ============
+// All start in the push putt's address (the aim stance is the putt family's) and share its release beat's throwing arm and
+// torso, so the disc the aim stance seats from the .62 hand (gltf-player.js releaseFrame) sits the same in every style and leaves
+// on the same line to the chains. What differs is the load before it and the finish after it.
+const ADDRESS = PUTT[0], HIT = PUTT.find(b => b.t === .62), LINE = { pelvis: HIT.pelvis, chest: HIT.chest, head: HIT.head, handR: HIT.handR, elbowR: HIT.elbowR };
+// The spin putt, the longer Circle 1 putts: the disc is drawn straight back to the belt with the elbow bent ~90 deg and the
+// weight rocked onto the rear leg, hips sunk (.50); the elbow opens like a small drive and locks out with the hand at the
+// basket at shoulder height (~.73: about .23 s after the deepest load at main.js's release rate, the footage's quick ~.25 s
+// stroke); the rear leg kicks straight back as the counterweight and is held up. Inside 10 m the player must keep his balance
+// behind the lie (PDGA 806.01), so the front foot never moves and the pelvis stays behind it.
+const PUTT_SPIN = [
+  { ...ADDRESS },
+  { t: .3, at: [0, -.08, .04], chest: [-14, -9, 0], handR: [-.18, -.33, -.27], elbowR: [.02, -.29, .04], handL: [-.08, -.42, -.14], elbowL: [-.09, -.27, .08] },
+  { t: .5, at: [0, -.12, .08], pelvis: [-9, 12, 0], chest: [-20, -7, 0], head: [15, -3, 0],
+    handR: [-.08, -.27, -.36], elbowR: [.07, -.28, .03], handL: [-.12, -.46, -.02], elbowL: [-.10, -.26, .09] },
+  { t: .565, at: [0, -.08, -.01], chest: [-13, -4, 0], head: [10, -2, 0], handR: [-.10, -.20, -.47], elbowR: [.03, -.19, -.12] },
+  { t: .62, at: [0, -.03, -.07], ...LINE, handL: [-.16, -.46, .05], elbowL: [-.10, -.26, .08], soleL: [-.24, .0, -.12] },
+  { t: .73, at: [0, -.015, -.13], pelvis: [-10, 8, 0], chest: [-10, 0, 0], head: [14, 0, 0], handR: [-.10, -.03, -.63], elbowR: [-.05, -.03, -.31],
+    handL: [-.20, -.44, .10], elbowL: [-.12, -.25, .10], soleL: [-.24, .10, .08] },
+  { t: .8, at: [0, -.01, -.14], pelvis: [-14, 8, 0], chest: [-12, 0, 0], head: [20, 0, 0], soleL: [-.23, .22, .32] },
+  { t: 1, at: [0, -.015, -.14], pelvis: [-13, 8, 0], handR: [-.10, -.06, -.62], elbowR: [-.05, -.06, -.30], handL: [-.20, -.45, .09], soleL: [-.23, .19, .30] },
+];
+// The step putt, Circle 2 (10-20 m), where following through past the lie is legal: a deeper load on the rear leg with the
+// disc down toward the inside of the off-side knee (.50), the legs drive forward and up, the disc leaves with the front foot
+// still on the lie (.62: a supporting point on the lie at release), and the rear leg swings through and lands a stride ahead
+// (.86) while the arm stays out at the basket.
+const PUTT_STEP = [
+  { ...ADDRESS },
+  { t: .3, at: [0, -.10, .05], chest: [-16, -9, 0], handR: [-.20, -.38, -.20], handL: [-.10, -.42, -.12], elbowL: [-.10, -.27, .08] },
+  { t: .5, at: [0, -.16, .10], pelvis: [-10, 13, 0], chest: [-24, -8, 0], head: [20, -3, 0],
+    handR: [-.16, -.40, -.20], elbowR: [.04, -.28, .08], handL: [-.20, -.44, -.04], elbowL: [-.13, -.25, .08] },
+  { t: .565, at: [0, -.10, -.03], chest: [-15, -4, 0], head: [12, -2, 0], handR: [-.13, -.27, -.42], elbowR: [.02, -.20, -.10] },
+  { t: .62, at: [0, -.03, -.15], ...LINE, handL: [-.18, -.46, .06], elbowL: [-.11, -.26, .08], soleL: [-.24, .02, -.10] },
+  { t: .73, at: [0, -.01, -.33], pelvis: [-6, 6, 0], chest: [-8, 0, 0], head: [8, 0, 0], handR: [-.10, -.03, -.63], elbowR: [-.05, -.03, -.31],
+    handL: [-.20, -.44, .08], soleL: [-.21, .13, -.40], footL: 6 },
+  { t: .86, at: [-.02, -.035, -.55], pelvis: [-5, 2, 0], chest: [-6, 2, 0], head: [5, 0, 0], handR: [-.11, -.07, -.61], elbowR: [-.05, -.07, -.30],
+    handL: [-.16, -.47, .02], soleL: [-.18, 0, -.80], footL: 0 },
+  { t: 1, at: [-.03, -.03, -.60], handR: [-.12, -.12, -.58], elbowR: [-.05, -.11, -.28], handL: [-.14, -.49, 0] },
+];
 
 // ============ the forehand (sidearm) ============
 // Right-handed: loaded on the right (back) foot with the hips and shoulders turned away and the disc drawn back beside the
@@ -419,6 +481,8 @@ const SOLVED = { backhand: clip('backhand', BH, warmFrom('backhand')), xstep: nu
 if (process.env.PIN_RELEASE !== '0') { const shipped = SHIPPED.backhand.find(k => k.t === .62), i = SOLVED.backhand.findIndex(k => k.t === .62), legs = ['hipR', 'knR', 'hipL', 'knL', 'rootX', 'rootY', 'rootZ'], d = Math.max(...Object.keys(shipped).filter(j => Array.isArray(shipped[j]) && !legs.includes(j)).flatMap(j => shipped[j].map((x, c) => Math.abs(x - SOLVED.backhand[i][j][c]))));
   console.log('backhand .62 drift from the shipped key', d.toFixed(4), 'rad (pinned, legs re-solved)'); SOLVED.backhand[i] = { ...shipped, ...Object.fromEntries(legs.map(j => [j, SOLVED.backhand[i][j]])) }; }
 SOLVED.putt = clip('putt', PUTT, warmFrom('putt'), { beats: PUTT_STROKE, upto: .62 });
+SOLVED.putt_spin = clip('putt_spin', PUTT_SPIN, warmFrom('putt'));
+SOLVED.putt_step = clip('putt_step', PUTT_STEP, warmFrom('putt'));
 SOLVED.forehand = clip('forehand', FH, warmFrom('forehand'));
 SOLVED.xstep = clip('xstep', XSTEP, warmFrom('putt'), null, SOLVED.backhand.find(k => k.t === .35));
 SOLVED.fxstep = clip('fxstep', FXSTEP, warmFrom('putt'), null, SOLVED.forehand.find(k => k.t === .35));
