@@ -530,6 +530,8 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   const treeEye = { value: new THREE.Vector3(1e9, 0, 1e9) }, treeNear = { value: quality === 'low' ? 40 : 62 }, nearSets = [];
   const treeDisc = { value: new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - def.sun[2]), THREE.MathUtils.degToRad(def.sun[3])) };   // the sun's visible disc (the sky section's discDir)
   const treeKeep = { value: 0 };   // how much of the far squeeze below the putt gives back (update(): PUTT_AIR.keep)
+  const CONIFER_LIGHT = .35;   // a conifer's share of the clump, back and wrap light (planted())
+  const farLight = { value: new THREE.Vector3(1, .5, 1) };   // Mobile's far cards (canopy(), the impostor's light): the back light's gain, how much of the card's self-shadow falls on it, the shell light's gain (scene.userData.sun.far, for a live A/B)
   const treeAir = { value: 0 };   // 1 round the pin, 0 elsewhere (update(): PUTT_AIR's putt factor): how much of the glare exemptions below the putt's air takes back. The putt looks within ~20° of the low sun, where the tee's dark rim-lit silhouettes left the woods 30-80 m past the pin with half the haze and full contrast (w7-2: "far trunks as dark and saturated as the near birches")
   let lodT = -1;
   const LOD_CELL = 32, lodKey = (i, j) => i * 100000 + j;
@@ -650,9 +652,9 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // e^-.6 per metre through), and it gates the back-light glow and the leaf-to-leaf fill, so a crown against the sun is dark at
   // its core with only the thin rim lit, not lit through. The leaves' albedo is 20% desaturated on Full (saturation round, 2026-10-07:
   // 45% left every crown grey-olive, foliage saturation .24-.41 in the top half of a frame against Disc Golf Masters' .40-.54).
-  const canopy = (mat, leaf = true, crown = null) => { const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey; mat.onBeforeCompile = s => { prev.call(mat, s);
+  const canopy = (mat, leaf = true, crown = null, open = 1) => { const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey; mat.onBeforeCompile = s => { prev.call(mat, s);
     if (crown) {   // a 3D crown: where this fragment sits in its variant's crown envelope (see crownOf, per instance scale), and a random per clump
-      s.uniforms.treeCrown = { value: crown };
+      s.uniforms.treeCrown = { value: crown }; s.uniforms.treeOpen = { value: open };   // open: how much of the sky-hole and pocket cuts below this crown takes (planted(): none on a conifer)
       s.vertexShader = 'uniform vec4 treeCrown;varying vec3 vCrownP;varying vec2 vCrownR;varying float vClump;\n' + s.vertexShader.replace('#include <fog_vertex>', `#include <fog_vertex>
         #ifdef USE_INSTANCING
         { mat4 im = modelMatrix * instanceMatrix; float r = mix(treeCrown.y, treeCrown.z, saturate((transformed.y - treeCrown.x) / (2. * treeCrown.w) + .5));
@@ -665,6 +667,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
 #define SKY_HOLES .9
 #define CROWN_NORMAL .6
 #define CROWN_CORE_CUT .85
+uniform float treeOpen;
 varying vec3 vCrownP;varying vec2 vCrownR;varying float vClump;
 float crownHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -705,7 +708,7 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
         float into = max(pow(saturate(dot(V, L)), 3.), pow(disc, 6.)) + 1.5 * pow(disc, 60.);
         float thru = mix(saturate(.3 - dot(normal, L)), .6, anyFace) * (.1 + 1.5 * into) * leafMask * mix(.4, 1., bakedAO) * sunThin * mix(1., .25, smoothstep(40., 110., length(vViewPosition)));
         #ifdef CROWN
-        thru *= mix(.2, 1., smoothstep(.2, .8, vClump));   // clump to clump the light gets through or does not: broken highlights, not one even halo on every pad
+        thru *= mix(.2, 1., smoothstep(.2, .8, vClump)) * mix(CONIFER_LIGHT, 1., treeOpen);   // clump to clump the light gets through or does not: broken highlights, not one even halo on every pad
         #endif
         // light reaches a back-lit leaf through several leaves, not only through gaps: soften its shadow to 35% for this term
         float lit = mix(.35, 1., dot(directLight.color, vec3(1.)) / max(dot(sun, vec3(1.)), 1e-4));
@@ -720,7 +723,17 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
         // passes it through its back face, most looking into the sun and least through a thick crown (sunThin), warm as the
         // transmitted light is; both carry the shadow (lit) and the crown's core dimming below, so the heart stays dark.
         { float ndl = dot(normal, L), wrap = saturate((ndl + .8) / 1.8) - saturate(ndl);
-          reflectedLight.directDiffuse += diffuseColor.rgb * sun * lit * RECIPROCAL_PI * (1.5 * wrap * vec3(1., 1., .8) + saturate(-ndl) * (.3 + into) * mix(.3, 1., sunThin) * vec3(.95, .95, .5)); }
+          reflectedLight.directDiffuse += diffuseColor.rgb * sun * lit * RECIPROCAL_PI * mix(CONIFER_LIGHT, 1., treeOpen) * (1.5 * wrap * vec3(1., 1., .8) + saturate(-ndl) * (.3 + into) * mix(.3, 1., sunThin) * vec3(.95, .95, .5)); }
+        #elif defined(IMPOSTOR)
+        // The far card takes the same light, or a crown stepped darker and bluer as it swapped to its card 40 m out, most of
+        // all against the sun (crown-probe --ring, phone, mean step over 8 bearings: spruce hue +10 deg, value -.05; broadleaf
+        // +9 to +14 deg, -.07; 20-28 deg on the back-lit bearings. Desktop's swap at 62 m sits in its aerial veil: no step).
+        // The wrap and back light as above, half under the card's own self-shadow, and only looking toward the sun: side-lit
+        // and front-lit a card was already as warm as its crown. And the 3D crown's clump light on the sun-side shell, by the
+        // card's crown normal. Each by its species' share (FAR_LIGHT): now 1-5 deg and -.04 to +.01.
+        { float ndl = dot(normal, L), wrap = saturate((ndl + .8) / 1.8) - saturate(ndl), face = saturate((ndl + .5) / 1.5);
+          reflectedLight.directDiffuse += diffuseColor.rgb * sun * lit * RECIPROCAL_PI * leafMask * (vImpLight.x * farLight.x * smoothstep(-.2, .6, dot(V, L)) * mix(1., mix(.35, 1., sunOcc), farLight.y) * (1.5 * wrap * vec3(1., 1., .8) + saturate(-ndl) * (.3 + into) * mix(.3, 1., sunThin) * vec3(.95, .95, .5))
+            + vImpLight.y * farLight.z * face * face * vec3(1.05, 1., .66)); }
         #endif`}
         #ifdef CROWN
         // Clump light (a crown past 30 m read as one flat dark-green mass under the haze): the crown's sun-side shell, lit by
@@ -729,7 +742,7 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
         { vec3 o = normalize(vCrownP + vec3(0., 1e-4, 0.)), Lw = (vec4(L, 0.) * viewMatrix).xyz;
           float shell = smoothstep(.5, 1., crownDepth), face = saturate((dot(o, Lw) + .5) / 1.5);
           reflectedLight.directDiffuse *= mix(.45, 1., smoothstep(.3, .9, crownDepth));
-          reflectedLight.directDiffuse += diffuseColor.rgb * sun * lit * RECIPROCAL_PI * CLUMP_LIGHT * shell * face * face * mix(.15, 1.3, vClump) * vec3(1.05, 1., .66); }
+          reflectedLight.directDiffuse += diffuseColor.rgb * sun * lit * RECIPROCAL_PI * CLUMP_LIGHT * mix(CONIFER_LIGHT, 1., treeOpen) * shell * face * face * mix(.15, 1.3, vClump) * vec3(1.05, 1., .66); }
         #endif
       }
       #endif` : ''));
@@ -762,7 +775,7 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
     // against the glare stand as dark, rim-lit silhouettes instead of pale grey-olive puffs. Trunks and stems take 80% from 15 m:
     // bark 15-40 m out has to fall back into the haze row by row, and it has no lit rim to lose.
     s.uniforms.treeDisc = treeDisc; s.uniforms.treeAir = treeAir; s.uniforms.treeKeep = treeKeep;
-    s.fragmentShader = '#define TREE_AIR_GAIN .6\n#define TREE_AIR_MIX .4\nuniform vec3 treeDisc;uniform float treeAir, treeKeep;\n' + s.fragmentShader;
+    s.fragmentShader = '#define TREE_AIR_GAIN .6\n#define TREE_AIR_MIX .4\n#define CONIFER_LIGHT ' + CONIFER_LIGHT + '\nuniform vec3 treeDisc;uniform float treeAir, treeKeep;\n' + s.fragmentShader;
     // Bark in the canopy's shadow also loses a third of its sky (w3-4: "white trunks lit evenly from crown to ground, no
     // patches of sun and shade"): at the putt we see their back-lit faces, which the sun's term never reaches, so without this
     // the leaf shadow crossing a stem changed nothing on it. sunVis: the sun's shadow here, from lights_fragment_begin.
@@ -804,12 +817,12 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
       { vec2 g = fwidth(vMapUv) * vec2(textureSize(map, 0)); diffuseColor.a *= 1. + clamp(log2(sqrt(g.x * g.y)) - 1., 0., 2.) * .35; }
       #endif
       #ifdef CROWN
-      diffuseColor.a *= 1. - SKY_HOLES * smoothstep(.7, 1., crownDepth) * step(.5, vClump);   // some outer clumps thin out: sky holes and a broken edge, not a solid silhouette
+      diffuseColor.a *= 1. - SKY_HOLES * treeOpen * smoothstep(.7, 1., crownDepth) * step(.5, vClump);   // some outer clumps thin out: sky holes and a broken edge, not a solid silhouette
       // w3 verdicts (the framing oak: "a dense mass with almost no sky holes", "no dark hollow voids between clumps"): pockets
       // ~1-1.5 m across cut through the outer third of the crown, fixed to the crown (crown-space noise), so the shell breaks
       // into separate clumps with the dark interior showing between them and sky through the rim
       { float nearK = 1. - smoothstep(20., 45., length(vViewPosition));   // w6-2: the framing crown seen from below stayed one dark solid underside (its leaves sit at half depth, under the cut): a near crown's pockets now run through its heart too, so sky shows through it
-        if (crownN * max(smoothstep(.45, .95, crownDepth), CROWN_CORE_CUT * nearK) > .47 - .09 * nearK) diffuseColor.a = 0.; }   // near crowns (the framing tree over the tee) open wider: w6 "solid lumpy blobs, almost no sky holes". Colour pass only: the shadow keeps its own cut
+        if (treeOpen * crownN * max(smoothstep(.45, .95, crownDepth), CROWN_CORE_CUT * nearK) > .47 - .09 * nearK) diffuseColor.a = 0.; }   // near crowns (the framing tree over the tee) open wider: w6 "solid lumpy blobs, almost no sky holes". Colour pass only: the shadow keeps its own cut
       { float w = clamp(fwidth(diffuseColor.a), .25, .5); diffuseColor.a = smoothstep(.5 - w, .5 + w, diffuseColor.a); } if (diffuseColor.a < .01) discard;   // at least a ~2 px coverage ramp: a minified leaf's alpha turns over in under a pixel and .25-.75 cut it to a hard one-pixel edge (gauntlet r2 crisp)
       #else
       #include <alphatest_fragment>
@@ -827,7 +840,7 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
     const ys = pts.map(v => v[0]), y0 = q(ys, .03), y1 = q(ys, .97), ym = (y0 + y1) / 2;
     const lo = q(pts.filter(v => v[0] < ym).map(v => v[1]), .95), hi = q(pts.filter(v => v[0] >= ym).map(v => v[1]), .95);
     return new THREE.Vector4(ym, lo, Math.max(2 * hi - lo, .3, hi * .25), (y1 - y0) / 2); };
-  const leafFull = g => nearClip(near3d(canopy(windMaterial(toonMaterial({ map: leafAtlas, normalMap: leafNormals, normalScale: new THREE.Vector2(.3, -.3), alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: .8 }), windClock), true, crownOf(g))));
+  const leafFull = (g, open = 1) => nearClip(near3d(canopy(windMaterial(toonMaterial({ map: leafAtlas, normalMap: leafNormals, normalScale: new THREE.Vector2(.3, -.3), alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, vertexColors: true, roughness: .8 }), windClock), true, crownOf(g), open)));
   // Wood and leaves of the 3D plants near the eye (QA from lies in the woods on a phone, 2026-10-17). Bare low limbs: the spruces'
   // lowest whorl (1.8 m up, 2.2 m out) and the Scots pines' dead branches (1.6-2.7 m up, to 1.65 m out) carry no foliage that shows
   // at eye height (frond and needle cards are flat and vanish edge-on), so from a lie among them each read as a bare black rod
@@ -873,6 +886,10 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
   // sprays: it casts in their place, drawn only inside the shadow passes (its material is shown by main.js's shadowMap.render),
   // so the sprays (1.6-3.1x the cards' triangles) cost the main pass alone and the ground keeps the shadows it had (gauntlet r4 trees).
   const shadowLeaf = new THREE.MeshBasicMaterial({ visible: false, map: leafAtlas, alphaTest: .5, side: THREE.DoubleSide });   // the depth pass takes its map, cut and sides
+  // A conifer's boughs are its envelope: the sky holes and pockets that open a broadleaf's shell cut half the outer sprays of a
+  // spruce and all of its top (past the envelope, depth 1), a bare pole with stubs that filled out at the swap to its impostor
+  // (crown-probe walk, both tiers). Its crown stays whole, as tools/build-trees.py renders it for the far card.
+  const CONIFER = /^(spruce|scots)/;
   const planted = (name, spots, shadow = true, lod = true) => {
     const src = leafAtlas && model(name); if (!src) return false;
     src.scene.updateMatrixWorld(true); const proxied = new Set();
@@ -880,7 +897,7 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
     src.scene.traverse(o => { if (!o.isMesh) return;
       const proxy = o.name.endsWith('-shadow'), variant = proxy ? o.name.slice(0, -7) : o.name.replace(/_\d+$/, ''), key = o.material.name.replace(/\.\d+$/, ''), mine = spots.filter(s => s.variant === variant), g = o.geometry.clone().applyMatrix4(o.matrixWorld);
       if (proxy) { if (shadow && mine.length) inst(g, shadowLeaf, mine, null, true, lod); return; }
-      const mat = key === 'leaves' ? leafFull(g) : (name === 'bush' ? bushWood : woodMats)[key] || trunkMat, tint = key === 'leaves' ? leafTint : barkTint;
+      const mat = key === 'leaves' ? leafFull(g, CONIFER.test(variant) ? 0 : 1) : (name === 'bush' ? bushWood : woodMats)[key] || trunkMat, tint = key === 'leaves' ? leafTint : barkTint;
       if (mine.length) inst(g, mat, mine, tint, shadow && !(key === 'leaves' && proxied.has(variant)), lod); });
       // Every tree casts. The edge stand's open side and young trees, the clearing groves and the back woods used to skip the
       // shadow pass (it triples a tree's triangles), so from the tee they stood as trunks on evenly sunlit grass (tee-stands
@@ -893,20 +910,20 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
   // the same canopy shading as the 3D leaves, so a far crown is dark into the sun with lit, glowing rims like the near ones.
   const impMap = texture('impostors'), impNormal = texture('impostors_n', { srgb: false }), impCast = texture('impostors_s', { srgb: false });   // impCast (grey): what a card casts, a conifer's old cards as its 3D crown casts them (tools/build-trees.py)
   const billboard = s => { s.uniforms.treeEye = treeEye; s.uniforms.treeNear = treeNear;
-    s.vertexShader = 'attribute float impCell;attribute vec3 impBark;uniform vec3 treeEye;uniform float treeNear;varying vec3 vImpR;varying vec3 vImpT;varying float vImpFlip;varying vec3 vImpBark;\n' + s.vertexShader
+    s.vertexShader = 'attribute float impCell;attribute vec2 impLight;attribute vec3 impBark;uniform vec3 treeEye;uniform float treeNear;varying vec3 vImpR;varying vec3 vImpT;varying float vImpFlip;varying vec3 vImpBark;varying vec2 vImpLight;\n' + s.vertexShader
       .replace('#include <begin_vertex>', `vec3 impO = instanceMatrix[3].xyz, impT = cameraPosition - impO; impT.y = 0.; impT = normalize(impT + vec3(1e-4, 0., 0.));
-        vImpR = vec3(impT.z, 0., -impT.x); vImpT = impT; vImpFlip = sign(instanceMatrix[0].x); vImpBark = impBark;
+        vImpR = vec3(impT.z, 0., -impT.x); vImpT = impT; vImpFlip = sign(instanceMatrix[0].x); vImpBark = impBark; vImpLight = impLight;
         vec3 transformed = impO + vImpR * position.x * instanceMatrix[0].x + vec3(instanceMatrix[1].x, instanceMatrix[1].y, instanceMatrix[1].z) * position.y;   // the column's x and z lean the card as the 3D tree leans`)
       .replace('#include <project_vertex>', `vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.); gl_Position = projectionMatrix * mvPosition;
         if (distance(impO.xz, treeEye.xz) < treeNear) gl_Position = vec4(2., 2., 2., 1.);`)
       .replace('#include <worldpos_vertex>', 'vec4 worldPosition = modelMatrix * vec4(transformed, 1.);')
       .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vec2((mod(impCell, 4.) + uv.x) * .25, 1. - (floor(impCell / 4.) + 1. - uv.y) / ${IMPOSTOR_ROWS}.);`); };
-  const impMat = impMap && impNormal && canopy(Object.assign(toonMaterial({ map: impMap, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .85 }), { onBeforeCompile: s => { billboard(s); s.uniforms.impNormal = { value: impNormal };
+  const impMat = impMap && impNormal && canopy(Object.assign(toonMaterial({ map: impMap, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .85 }), { onBeforeCompile: s => { billboard(s); s.uniforms.impNormal = { value: impNormal }; s.uniforms.farLight = farLight;
     // An impostor receives no shadow. Its blue channel is crown depth (sky visibility times how thin the crown is along the view
     // ray): back-lit, sunlight reaches the camera-facing leaves only through thin foliage, so direct light falls steeply with
     // depth (between linear and squared: at squared a side-lit spruce stand went flat black-green, its sunlit tips gone) and
     // only the thin rim transmits, while a crown lit from behind the camera keeps its lit face.
-    s.fragmentShader = 'uniform sampler2D impNormal;varying vec3 vImpR;varying vec3 vImpT;varying float vImpFlip;varying vec3 vImpBark;\n' + s.fragmentShader.replace('#include <normal_fragment_maps>', `{ vec4 n = texture2D(impNormal, vMapUv); vec2 t = n.xy * 2. - 1.; t.x *= vImpFlip; float tz = sqrt(saturate(1. - dot(t, t)));
+    s.fragmentShader = '#define IMPOSTOR\nuniform sampler2D impNormal;uniform vec3 farLight;varying vec3 vImpR;varying vec3 vImpT;varying float vImpFlip;varying vec3 vImpBark;varying vec2 vImpLight;\n' + s.fragmentShader.replace('#include <normal_fragment_maps>', `{ vec4 n = texture2D(impNormal, vMapUv); vec2 t = n.xy * 2. - 1.; t.x *= vImpFlip; float tz = sqrt(saturate(1. - dot(t, t)));
       normal = normalize((viewMatrix * vec4(vImpR * t.x + vec3(0., t.y, 0.) + vImpT * tz, 0.)).xyz); bakedAO = n.z; leafMask = smoothstep(.3, .9, n.a); anyFace = 1.;   // the billboard's normals are a crown average: thinness, not facing, gates what it transmits
       sunThin = smoothstep(.4, .9, n.z); crownDepth = mix(.7, 1., smoothstep(.2, .7, n.z));   // the 3D crown's two depths, from the baked one
       diffuseColor.rgb = mix(diffuseColor.rgb / max(vColor, vec3(1e-3)) * vImpBark, diffuseColor.rgb, leafMask);   // the instance colour is the crown's tint: the stem takes its bark tint instead, as the 3D tree's does
@@ -916,14 +933,18 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
       }`); }, customProgramCacheKey: () => 'chains-impostor' }));
   const impDepth = impMat && canopyGaps(Object.assign(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: impMap, alphaTest: .5 }), { onBeforeCompile: s => { billboard(s); if (!impCast) return; s.uniforms.impCast = { value: impCast };   // its own uniform: three's shadow pass sets a depth material's map to the object material's
     s.fragmentShader = 'uniform sampler2D impCast;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.a = texture2D(impCast, vMapUv).g;'); }, customProgramCacheKey: () => 'chains-impostor-depth' + !!impCast }), .8);   // far crowns cut sun gaps too, a little fewer than near ones (a far crown stands in for its whole stand): solid impostor shadows left the woods floor past ~40 m one even shade, the near cut a sunlit sheet
+  // A far card's share of Mobile's back light and shell light (canopy()), by species, set where the ring's step closed: a birch's
+  // sparse card at a quarter (in full it stepped brighter, value +.07), a conifer's back light as its 3D crown's and no shell
+  // light (with it Bluffs' spruces and Scots pines stepped 2 deg yellower). A shrub's card has no 3D twin on Mobile: none.
+  const FAR_LIGHT = { broad: [1, 1], birch: [.25, .25], spruce: [CONIFER_LIGHT, 0], scots: [CONIFER_LIGHT, 0] };
   const impostors = (spots, shadow = true) => {
     if (!impMat || !spots.length) return false;
-    const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, .5, 0), impMat, spots.length), cells = new Float32Array(spots.length), barks = new Float32Array(spots.length * 3);
+    const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, .5, 0), impMat, spots.length), cells = new Float32Array(spots.length), lights = new Float32Array(spots.length * 2), barks = new Float32Array(spots.length * 3);
     spots.forEach((s, i) => { const [w, h, b, c] = IMPOSTOR[s.variant] || IMPOSTOR.bush0, sy = s.s * (s.sy || 1), flip = noise(s.x * .71 + 5, s.z * .71 + 9) > .5 ? -1 : 1;
       m.makeScale(w * s.s * (s.g || 1) * flip, h * sy, 1).setPosition(s.x, s.y - .15 + b * sy, s.z);
       m.elements[4] = -(s.tz || 0) * Math.cos(s.rot || 0) * h * sy; m.elements[6] = ((s.tx || 0) + (s.tz || 0) * Math.sin(s.rot || 0)) * h * sy;   // the 3D instance's tilt (tx, rot, tz) as the tip's offset
-      im.setMatrixAt(i, m); im.setColorAt(i, leafTint(s)); barkTint(s).toArray(barks, i * 3); cells[i] = c; });
-    im.geometry.setAttribute('impCell', new THREE.InstancedBufferAttribute(cells, 1)); im.geometry.setAttribute('impBark', new THREE.InstancedBufferAttribute(barks, 3));
+      im.setMatrixAt(i, m); im.setColorAt(i, leafTint(s)); barkTint(s).toArray(barks, i * 3); cells[i] = c; lights.set(FAR_LIGHT[(s.variant || '').replace(/\d+$/, '')] || [0, 0], i * 2); });
+    im.geometry.setAttribute('impCell', new THREE.InstancedBufferAttribute(cells, 1)); im.geometry.setAttribute('impLight', new THREE.InstancedBufferAttribute(lights, 2)); im.geometry.setAttribute('impBark', new THREE.InstancedBufferAttribute(barks, 3));
     // One card per tree over the whole course: one draw. It casts (turned to the sun) but does not receive: the camera-facing
     // card crosses its own sun-facing caster at the trunk, so it would shadow half of itself.
     im.frustumCulled = false; im.castShadow = shadow; im.receiveShadow = false; im.customDepthMaterial = impDepth; group.add(im);
@@ -1155,7 +1176,7 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
   // The glare a shade warmer than the key (its light took the long way through the air), and ~40% of the key's strength:
   // any brighter and the tee's back third, which looks into the lobe, goes to a milky cream veil.
   const glow = { r: sunColor.r * .42, g: sunColor.g * .39, b: sunColor.b * .33 }; Object.assign(FOG.glow, glow);   // glow: the base, which the putt scales (update(): PUTT_AIR.glow)
-  scene.userData.sun = { dir: discDir, color: sunColor, fog: FOG, gap: { hole: gapHole, aim: gapAim, reach: gapReach, sun: gapSun }, putt: PUTT_AIR, fly: FLY_AIR, air: treeAir };   // air: the putt factor (update())   // effects.js aims the light shafts at the disc; FOG for the debug hook
+  scene.userData.sun = { dir: discDir, color: sunColor, fog: FOG, gap: { hole: gapHole, aim: gapAim, reach: gapReach, sun: gapSun }, putt: PUTT_AIR, fly: FLY_AIR, air: treeAir, far: farLight };   // air: the putt factor (update())   // effects.js aims the light shafts at the disc; FOG for the debug hook
   const sky = skyDome(def, pano); scene.add(sky);
   // Image-based ambient on both tiers: the dome itself prefiltered, so the fill is this sky's blue from above and a
   // green-brown bounce from below (the dome's `ground` switch) and the sun's aureole glints in discs, chains and water.
