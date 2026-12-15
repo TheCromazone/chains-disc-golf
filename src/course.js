@@ -40,14 +40,14 @@ export const COURSES = [
     sun: [24, 42, 10, 22, 3.8], sky: [.48, 1.1, '#4a82cc', '#b4cbe4'], sunColor: '#ffdcae', fog: ['#d3d9df', .0042], hemi: ['#b2c7e6', '#6e6a3a'], water: '#4a7f8f' },
   { id: 'lake', name: 'Lakeshore Links', tag: 'Water on five holes', blurb: 'Morning light off the lake. Carries, wraps and island greens; every pond is out of bounds.', seed: 41,
     len: [92, 118, 80, 134, 100, 74, 126, 96, 110], dog: { 2: 1, 5: -1, 7: 1 }, ponds: { 0: 'right', 2: 'front', 4: 'carry', 6: 'right', 8: 'front' },
-    // after Maple Hill 8 (111 m par 3: any tee shot not safe on the island goes to the drop zone) and Emporia 16's true island in a pond, 18 x 12 m
-    sig: { 2: { name: 'Skipping Stone', note: 'Island in the pond · drop zone', len: 80, par: 3, island: 9.5, ponds: [{ at: [0, 80], r: [18, 17] }], dropZone: [-6, 52], land: [] } },
+    // after Maple Hill 8 (111 m par 3: any tee shot not safe on the island goes to the drop zone) and Emporia 16's true island in a pond (18 x 12 m there; 22 m across here, where a disc skips further than it flies short)
+    sig: { 2: { name: 'Skipping Stone', note: 'Island in the pond · drop zone', len: 80, par: 3, island: 11, ponds: [{ at: [0, 80], r: [20, 19] }], dropZone: [-5, 53.5], land: [] } },
     hills: 0.8, trees: 0.7, pine: 0.35, fairwayW: 1.2, wind: 1.2, grass: ['#629c3f', '#528b3b', '#407236', '#ecd8a6'], leafHue: 0.3,
     sun: [31, 40, 11, 26, 4.4], sky: [.56, 1.35, '#3b80d6', '#a6cbee'], sunColor: '#fff2e0', fog: ['#c2d8ea', .0052], hemi: ['#a9caf0', '#4f6a42'], water: '#2a7fa8' },
   { id: 'bluff', name: 'Gull Point Bluffs', tag: 'Coastal · exposed · gusty', blurb: 'Headland links above the surf. Nothing stops the wind up here: read the socks, throw low into it and ride it home.', seed: 59,
     len: [98, 124, 88, 142, 110, 80, 156, 96, 118], dog: { 1: 1, 4: -1, 7: 1 }, ponds: { 2: 'right', 5: 'carry', 8: 'front' },
     // after DeLaveaga 27 "Top of the World" (183 m with a 30 m drop, reachable only because of the drop); the roped edge behind the green is the headland's own
-    sig: { 2: { name: "Crow's Nest", note: '16 m drop · OB long', len: 126, par: 3, land: [[0, -6, 16, 34, 50]], ob: [[[-24, 131], [-12, 135.5], [0, 137], [12, 135.5], [24, 131], [28, 152], [-28, 152]]] } },
+    sig: { 2: { name: "Crow's Nest", note: '16 m drop · OB long', len: 126, par: 3, land: [[0, -6, 19.5, 34, 50]], ob: [[[-24, 131], [-12, 135.5], [0, 137], [12, 135.5], [24, 131], [28, 152], [-28, 152]]] } },
     hills: 2.1, trees: 0.22, woods: 1, pine: 0.7, fairwayW: 1.4, wind: 2.8, grass: ['#7fa144', '#709540', '#577a3c', '#e0d2a4'], leafHue: 0.25,
     sun: [40, 44, 12, 24, 3.6], sky: [.45, 1.2, '#3576d0', '#a2c6ea'], sunColor: '#fff4e4', fog: ['#c6d8e6', .004], hemi: ['#a8c8ee', '#6a7446'], water: '#3f8fb0' },
 ];

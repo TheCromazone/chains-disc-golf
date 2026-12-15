@@ -64,19 +64,19 @@ try {
       await js('__chains.G.maxDt = 1e-9'); await step(100, 2); info.green = await budget(); await shot(`${tag}-green`); await js('delete __chains.G.maxDt');
       await js(`(() => { const c = __chains; while (c.G.phase === 'intro') { c.G.introT = 10; c.nextTurn(); } })()`); await step(3500); info.tee = await budget(); await shot(`${tag}-tee`);
       // a fan of throws from the tee and from 30 m short of the pin: one of each ruling gets resolved for real
-      const fan = await js(`(() => { const c = __chains, G = c.G, h = c.course.holes[${hi}], P = G.players[0], seen = {};
+      const fan = await js(`(() => { const c = __chains, G = c.G, h = c.course.holes[${hi}], P = G.players[0], seen = {}; window.__fan = {};
         const from = (lie, label) => { const b = c.world.basket, dx = b.x - lie[0], dz = b.z - lie[2], L = Math.hypot(dx, dz), dir = [dx / L, dz / L], reach = Math.min(.4, Math.max(0, L - .5));
           for (const discId of ['driver', 'mid']) for (const yawOffset of [0, -8, 8, -20, 20, -40, 40]) for (const power of [1, .85, .7, .55, .4]) {
             const params = { throwType: 'backhand', discId, power, hyzer: 0, yawOffset, launchOffset: 0, dir, pos: [lie[0] + dir[0] * reach, c.world.height(lie[0], lie[2]) + 1.15, lie[2] + dir[1] * reach], lefty: false };
-            const r = c.runSim(params).result, k = label + ':' + (r.holed ? 'holed' : r.hz || (r.ob ? 'water' : 'fair'));
-            if (!seen[k]) seen[k] = { from: label, lie, params, kind: r.hz || (r.ob ? 'water' : 'fair'), dz: !!r.dz, choice: r.choice, rest: r.rest.map(v => +v.toFixed(1)), next: r.lie.map(v => +v.toFixed(1)) }; } };
+            const sim = c.runSim(params), r = sim.result, k = label + ':' + (r.holed ? 'holed' : r.hz || (r.ob ? 'water' : 'fair'));
+            if (!seen[k]) { (window.__fan ||= {})[k] = sim; seen[k] = { key: k, from: label, lie, kind: r.hz || (r.ob ? 'water' : 'fair'), dz: !!r.dz, choice: r.choice, rest: r.rest.map(v => +v.toFixed(1)), next: r.lie.map(v => +v.toFixed(1)) }; } } };
         const t = h.tee, b = h.basket, L = Math.hypot(b[0] - t[0], b[1] - t[1]); from([t[0], h.teeY, t[1]], 'tee');
         const sx = b[0] + (t[0] - b[0]) / L * 30, sz = b[1] + (t[1] - b[1]) / L * 30; from([sx, c.world.height(sx, sz), sz], 'short');
         return Object.values(seen); })()`);
       info.rulings = [];
       for (const f of fan.filter(f => f.kind !== 'fair' || f.from === 'tee')) {
         const res = await js(`(() => { const c = __chains, G = c.G, p = G.players[0], h = c.course.holes[${hi}]; p.lie = ${JSON.stringify(f.lie)}; p.strokes = ${f.from === 'tee' ? 0 : 1}; p.done = false; c.setupTurn(0);
-          const before = p.strokes, sim = c.runSim(${JSON.stringify(f.params)}); c.resolveThrow(0, sim.result);
+          const before = p.strokes, sim = __fan[${JSON.stringify(f.key)}]; c.resolveThrow(0, sim.result);   // the fan's own flight: a second run of the same line meets a new gust
           const t = document.getElementById('toast'), pills = document.getElementById('obChoice');
           return { added: p.strokes - before, lie: [...p.lie].map(v => +v.toFixed(1)), toast: t.innerText.replace(/\\n/g, ' | '), choice: !pills.classList.contains('hidden'), pills: pills.innerText.replace(/\\n/g, ' / '), dzAt: h.dropZone ? Math.hypot(p.lie[0] - h.dropZone[0], p.lie[2] - h.dropZone[1]) : null }; })()`);
         await step(500); await shot(`${tag}-${f.from}-${f.kind}`);
