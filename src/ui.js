@@ -1,5 +1,6 @@
 // Thin DOM helpers for the HUD and menus.
-import { DISCS, THROWS } from './physics.js';
+import { DISCS, THROWS, discById } from './physics.js';
+import { flightNumbers } from './bag.js';
 import { icon } from './icons.js';
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
@@ -208,12 +209,16 @@ export function buildThrowButtons(onPick) {
   const row = $('throwRow'); row.innerHTML = '';
   for (const [id, t] of Object.entries(THROWS)) { const b = document.createElement('button'); b.dataset.id = id; b.innerHTML = `${icon(id)}<span>${t.name}</span>`; b.title = `${t.name}: ${t.hint}`; b.onclick = e => { onPick(id); closeEquipment(e.detail === 0); if (e.detail !== 0) b.blur(); }; row.appendChild(b); }
 }
-export function buildDiscChips(onPick) {
+// The bag's eight (bag.js), fast to slow, two rows of four over the disc chip: one tap opens, one picks. Under them the
+// picked disc's class and what it is for, and the caddie's line (play-ui.js setCaddie, which also ticks its chip).
+export function buildDiscChips(onPick, bag = DISCS.map(d => d.id)) {
   const row = $('discRow'); row.innerHTML = '';
-  for (const d of DISCS) { const b = document.createElement('button'); b.dataset.id = d.id; b.innerHTML = `<i class="dot" style="background:${d.color}"></i>${d.id === 'driver' ? 'Driver' : d.id === 'fairway' ? 'Fairway' : d.id === 'mid' ? 'Midrange' : 'Putter'} <span class="muted">${d.speed}|${d.glide}|${d.turn}|${d.fade}</span>`; b.onclick = e => { onPick(d.id); closeEquipment(e.detail === 0); if (e.detail !== 0) b.blur(); }; row.appendChild(b); }
+  for (const d of bag.map(discById)) { const b = document.createElement('button'); b.dataset.id = d.id; b.title = `${d.name}: ${d.type}, ${flightNumbers(d)}`; b.innerHTML = `<i class="dot" style="background:${d.color}"></i><b>${d.name}</b><span class="muted">${flightNumbers(d)}</span>`; b.onclick = e => { onPick(d.id); closeEquipment(e.detail === 0); if (e.detail !== 0) b.blur(); }; row.appendChild(b); }
+  row.insertAdjacentHTML('beforeend', '<p id="discInfo"><b></b><span></span><em id="discCaddie"></em></p>');
 }
 export function selectThrow(id) { for (const b of $('throwRow').children) pressed(b, b.dataset.id === id); setHint(id); $('currentThrow').textContent = THROWS[id].name; $('currentThrowIcon').innerHTML = icon(id); $('btnThrowPicker').setAttribute('aria-label', `Choose throw, current: ${THROWS[id].name}`); }
-export function selectDisc(id) { for (const b of $('discRow').children) pressed(b, b.dataset.id === id); const d = DISCS.find(d => d.id === id); const name = id === 'mid' ? 'Midrange' : id[0].toUpperCase() + id.slice(1); $('currentDisc').textContent = name; $('currentDiscDot').style.background = d?.color || '#fff'; $('btnDiscPicker').setAttribute('aria-label', `Choose disc, current: ${name}`); }
+// The chip always shows the disc in hand with its four numbers (speed | glide | turn | fade) where "Disc" stood.
+export function selectDisc(id) { const d = discById(id); for (const b of $('discRow').querySelectorAll('button')) pressed(b, b.dataset.id === id); $('currentDisc').textContent = d.name; $('currentDisc').previousElementSibling.textContent = flightNumbers(d); $('currentDiscDot').style.background = d.color; $('btnDiscPicker').setAttribute('aria-label', `Choose disc, current: ${d.name}, ${d.type}, ${flightNumbers(d)}`); const info = $('discInfo'); if (info) { info.children[0].textContent = `${d.name} · ${d.type}`; info.children[1].textContent = d.use; } }
 export function setControlsEnabled(on) { if (!on) closeEquipment(); $('hud').classList.toggle('spectating', !on); $('controls').style.opacity = on ? 1 : 0; $('controls').style.pointerEvents = on ? 'auto' : 'none'; for (const b of $('controls').querySelectorAll('button')) b.disabled = !on; $('pad').classList.toggle('idle', !on); }
 export function setSoundMuted(muted) { for (const b of document.querySelectorAll('.sound-toggle')) { b.classList.toggle('muted-sound', muted); b.setAttribute('aria-pressed', String(muted)); b.title = muted ? 'Unmute sound' : 'Mute sound'; b.setAttribute('aria-label', b.title); } }
 export function waiting(text) { if (text) { $('waiting').textContent = text; show('waiting'); } else hide('waiting'); }

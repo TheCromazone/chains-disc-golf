@@ -19,6 +19,17 @@ export function suggestPower(params, world) {
   return best;
 }
 
+// "Plays like": the distance this lie is worth on flat calm ground. The same throw (the suggested power) flown twice: up
+// the even grade from the lie to the pin (elev: the pin's ground minus the lie's) in this wind, and on a flat calm field.
+// Uphill or downwind it comes up short here, so the hole plays longer by that ratio. The even grade, not the real ground:
+// a knoll halfway that catches this one low line says nothing about the hole's length. null when the throw goes nowhere.
+const FLAT = { height: () => 0, normal: () => [0, 1, 0], treesNear: () => [], basket: null, inWater: () => false, waterLevel: () => -10, inBounds: () => true, wind: [0, 0], rough: () => 0 };
+export function playsLike(params, wind, dist, elev = 0) {
+  const [dx, dz] = params.dir, [x0, , z0] = params.pos, k = elev / dist, l = Math.hypot(1, k), p = { ...params, pos: [x0, 1.15, z0] };
+  const here = simulate(p, { ...FLAT, wind, height: (x, z) => k * ((x - x0) * dx + (z - z0) * dz), normal: () => [-k * dx / l, 1 / l, -k * dz / l] }, { maxT: 12 }).result.thrown;
+  return here < 5 ? null : dist * simulate(p, FLAT, { maxT: 12 }).result.thrown / here;
+}
+
 // The putt's line (and any throw from inside the circle): the flight cut where it reaches the basket's plane, flown in an open
 // world so it never caroms off the pole and loops back. It used to carry 70% of a fixed 72% flight, which from 6.5 m sailed
 // over the cage, far up and left, and came back down out of frame. `cross` is its height over the basket's foot there (null:

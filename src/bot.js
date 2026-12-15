@@ -6,6 +6,7 @@
 // thrown; touching a tree or the event arch costs metres on top, so a line that only works off the bark loses to a clean
 // one. Every bot leaves that margin; the weaker ones then throw wider than they planned for, as weaker players do.
 import { simulate, discById, releasePos } from './physics.js';
+import { caddie } from './bag.js';
 
 const NOISE = { easy: { yaw: 7, power: 0.13, hyzer: 8 }, medium: { yaw: 3.5, power: 0.07, hyzer: 4 }, hard: { yaw: 1.4, power: 0.03, hyzer: 1.5 } };
 const PLAN = NOISE.hard;       // the error every bot plans for
@@ -24,16 +25,19 @@ export async function planBotThrow({ pos, world, difficulty = 'medium', wind, le
   const cands = [];
   const base = { pos: releasePos(world, pos, dir), dir, lefty };   // the release point the throw will really leave from
   const putt = dist <= 15;
+  // The bot's caddie picks from the standard bag as a player's does (bag.js: the class for how far the shot plays, the
+  // stability for the wind), and the planner then finds the line and power for that disc.
+  const pick = caddie({ dist, wind: world.wind, dir, elev: b.y - world.height(pos[0], pos[2]), rough: world.rough ? world.rough(pos[0], pos[2]) : 0 });
   if (putt) {
     const p0 = Math.min(1, 0.22 + dist * 0.072);
     for (const yaw of [-4, -2, 0, 2, 4]) for (const dp of [-0.1, -0.05, 0, 0.05, 0.1])
-      cands.push({ ...base, throwType: 'putt', disc: discById('putter'), power: Math.min(1, Math.max(0.15, p0 + dp)), yawOffset: yaw, hyzer: 0 });
+      cands.push({ ...base, throwType: 'putt', disc: discById(pick.discId), power: Math.min(1, Math.max(0.15, p0 + dp)), yawOffset: yaw, hyzer: 0 });
   } else {
-    const discId = dist > 82 ? 'driver' : dist > 50 ? 'fairway' : dist > 26 ? 'mid' : 'putter';
-    const throws = dist > 26 ? ['backhand', 'forehand'] : ['backhand'];
-    const powers = dist > 82 ? [0.8, 0.9, 1] : dist > 50 ? [0.62, 0.75, 0.88, 1] : dist > 26 ? [0.45, 0.58, 0.72, 0.86] : [0.3, 0.36, 0.42, 0.48, 0.55, 0.63];
+    const disc = discById(pick.discId), cls = disc.cls;
+    const throws = cls === 'putter' ? ['backhand'] : ['backhand', 'forehand'];
+    const powers = { driver: [0.74, 0.82, 0.9, 1], fairway: [0.62, 0.75, 0.88, 1], mid: [0.45, 0.58, 0.72, 0.86], putter: [0.3, 0.36, 0.42, 0.48, 0.55, 0.63] }[cls];
     for (const throwType of throws) for (const yaw of [-28, -18, -9, 0, 9, 18, 28]) for (const power of powers) for (const hyzer of [0, 14])
-      cands.push({ ...base, throwType, disc: discById(discId), power, yawOffset: yaw, hyzer });
+      cands.push({ ...base, throwType, disc, power, yawOffset: yaw, hyzer });
     // an easy layup with the mid too
     for (const yaw of [-8, 0, 8]) cands.push({ ...base, throwType: 'backhand', disc: discById('mid'), power: 0.6, yawOffset: yaw, hyzer: 0 });
   }
