@@ -26,6 +26,7 @@ export function createMinimap() {
     for (const poly of h.ob || []) if (poly?.length > 2) s += `<polygon class="mm-ob" points="${poly.map(P).join(' ')}"/>`;
     s += `<polyline class="mm-fair" points="${h.way.map(P).join(' ')}" stroke="${def.grass[0]}" stroke-width="${f(15 * (def.fairwayW || 1) * k)}"/>`;
     for (const p of h.ponds || []) { const [x, y] = pt(p.x, p.z); s += `<ellipse class="mm-water" cx="${f(x)}" cy="${f(y)}" rx="${f(p.rx * k)}" ry="${f(p.rz * k)}" fill="${def.water}" transform="rotate(${f(deg)} ${f(x)} ${f(y)})"/>`; }
+    if (h.island?.length > 2) s += `<polygon class="mm-island" points="${h.island.map(P).join(' ')}" fill="${def.grass[0]}"/>`;   // an island green: turf inside the rope (or the pond), out of bounds all round it
     s += `<circle class="mm-c1" cx="${f(bx)}" cy="${f(by)}" r="${f(10 * k)}"/>`;
     if (h.dropZone) { const [x, y] = pt(h.dropZone[0], h.dropZone[1]); s += `<rect class="mm-drop" x="${f(x - 2)}" y="${f(y - 2)}" width="4" height="4"/>`; }
     for (const m of h.mandos || []) { const [x, y] = pt(m.x, m.z), d = m.side === 'left' || m.side < 0 ? -1 : 1; s += `<path class="mm-mando" d="M${f(x)} ${f(y - 3)}v6m${d * .6} -4.6 ${d * 3} 1.6 ${-d * 3} 1.6z"/>`; }   // a post and the side to pass it on

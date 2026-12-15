@@ -1144,6 +1144,7 @@ body:not([data-phase='aim']):not([data-phase='windup']) #minimap, #hud.equipment
 .mm-pin { fill: #ffd23f; stroke: #12181c; stroke-width: .8; }
 .mm-lie { stroke: #fff; stroke-width: .9; }
 .mm-drop { fill: none; stroke: #fff; stroke-width: .7; }
+.mm-island { stroke: #ffd84a; stroke-width: .8; stroke-dasharray: 2 1.2; }   /* the yellow rope round an island green */
 .mm-mando { fill: #ffd23f; stroke: #ffd23f; stroke-width: .8; stroke-linejoin: round; }
 @media (min-width: 900px) { #minimap { right: 24px; top: calc(78px + var(--sat)); width: 84px; } #minimap.big { width: 190px; } }
 @media (orientation: portrait) and (min-width: 900px) { #minimap { top: calc(140px + var(--sat)); } }

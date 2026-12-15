@@ -20,6 +20,7 @@ export function createSettings(on) {
   vol.oninput = () => { const v = vol.value / 100; put('chains.volume', String(v)); volText(v); on.volume(v); };
   seg('soundSeg', v => on.muted(v === 'off'));
   seg('handSeg', v => on.hand(v));
+  seg('puttSeg', v => put('chains.puttStyle', v));   // read by putt-style.js on the next putt: the Circle 1 stroke (auto = push to 7 m, spin beyond)
   seg('motionSeg', v => { const r = v === 'reduced'; put('chains.motion', r ? '1' : '0'); body.classList.toggle('reduce-motion', r); on.motion(r); });
   seg('hudTextSeg', v => { put('chains.hudText', v); large(); });
   $('btnSetCoach').onclick = e => { on.coach(); e.currentTarget.disabled = true; e.currentTarget.textContent = 'Queued'; $('coachNote').textContent = 'Starts next throw'; };
@@ -35,6 +36,7 @@ export function createSettings(on) {
     open(inRound = false) {
       const s = on.read(), v = savedVolume();
       setSeg('unitsSeg', U.getUnits()); setSeg('soundSeg', s.muted ? 'off' : 'on'); setSeg('handSeg', s.hand === 'left' ? 'left' : 'right'); setSeg('qualSeg', s.quality);
+      setSeg('puttSeg', ['push', 'spin'].includes(get('chains.puttStyle')) ? get('chains.puttStyle') : 'auto');
       setSeg('motionSeg', savedMotion() ? 'reduced' : 'full'); setSeg('hudTextSeg', get('chains.hudText') === 'large' ? 'large' : 'std');
       vol.value = Math.round(v * 100); volText(v);
       $('btnSetCoach').disabled = false; $('btnSetCoach').textContent = 'Replay'; $('coachNote').textContent = 'First-round tutorial';
