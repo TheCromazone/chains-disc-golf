@@ -9,6 +9,8 @@ import { modelParts, addModel } from './models.js';
 import { windMaterial, windTime, toonMaterial, paintDetail, terrainSplat } from './materials.js';
 import { dressCourse, BED } from './props.js';
 import { grassCarpet } from './grass.js';
+import { ring, hasHazards, rule } from './hazards.js';
+import { buildHazardProps } from './hazard-props.js';
 
 export const W = 520, H = 400;          // terrain extent (x: ±260, z: ±200)
 
@@ -18,21 +20,34 @@ export const W = 520, H = 400;          // terrain extent (x: ±260, z: ±200)
 // fairway (every course's hole 1 runs toward +z, azimuth 0; positive azimuth is screen-left from the tee, away from the
 // athlete), see the sky section; sky = [cloud coverage threshold, cloud scale, zenith colour, low-sky blue];
 // fog = [haze colour, exponential density per metre beyond 12 m]; hemi = [sky fill, ground bounce].
+// sig = { hole index: an authored signature hole } in place of that hole's procedural one (layoutHoles reads the fields).
+// Each is drawn from a real hole, scaled to this game's throws (a full-power driver flies ~106 m on the flat, ~124 m off a
+// 16 m drop, so real lengths come down by about a third) and renamed. Positions are hole-local [metres right of the line of
+// play, metres along it from the tee]. The third hole of every course is one, so a three-hole round always plays it; holes
+// one and two keep their procedural layout to the metre (and with it the tee frames the art passes were tuned on).
 export const COURSES = [
   { id: 'pine', name: 'Pine Hollow', tag: 'Wooded · tight fairways', blurb: 'Nine holes cut through pines and oaks. Guardian trees, two doglegs, water on 3, 6 and 9.', seed: 7,
     len: [85, 108, 76, 128, 96, 68, 122, 90, 104], dog: { 1: -1, 3: 1, 6: -1 }, ponds: { 2: 'front', 5: 'right', 8: 'carry' },
+    // after Maple Hill 4 (75 m par 3: a mando past a marked tree, water long of the basket) and Winthrop's double mandos, which make a short hole play like a tunnel
+    sig: { 2: { name: 'The Keyhole', note: 'Mando gate · water long', len: 82, par: 3, tight: .6, mandos: [{ at: [-3.5, 32], side: 'right' }, { at: [3.5, 32], side: 'left' }], dropZone: [0, 38], ponds: [{ at: [3, 101], r: [13, 8] }] } },
     hills: 1, trees: 1, pine: 0.5, fairwayW: 1, wind: 1, grass: ['#689a3c', '#588a38', '#446f33', '#e3cf9a'], leafHue: 0.29,
     sun: [24, 38, 12, 10, 5.6], sky: [.52, 1.2, '#3a7cd4', '#8fbdea'], sunColor: '#ffe4cc', fog: ['#bdd3e8', .0045], hemi: ['#a5c6ee', '#e8d0a0'], water: '#2d6f95' },
   { id: 'meadow', name: 'Cedar Meadows', tag: 'Open · long · windy', blurb: 'Big rolling meadow holes at golden hour, woods all round. Open fairways, a lot of wind, drivers all day.', seed: 23,
     len: [112, 138, 96, 165, 121, 88, 150, 104, 132], dog: { 3: 1, 6: 1 }, ponds: { 4: 'right' },
+    // after Winthrop 17 (76 m par 3, downhill and wide open, a roped island green: tour pros average 3.68 on it because a miss is the drop zone)
+    sig: { 2: { name: 'Castaway', note: 'Island green · drop zone', len: 68, par: 3, island: 10, dropZone: [-15, 47], land: [[0, -8, 5, 42, 46]] } },
     hills: 1.7, trees: 0.3, woods: 1, pine: 0.15, fairwayW: 1.6, wind: 1.8, grass: ['#74a03e', '#65933a', '#4f7434', '#e6d29c'], leafHue: 0.265,
     sun: [24, 42, 10, 22, 3.8], sky: [.48, 1.1, '#4a82cc', '#b4cbe4'], sunColor: '#ffdcae', fog: ['#d3d9df', .0042], hemi: ['#b2c7e6', '#6e6a3a'], water: '#4a7f8f' },
   { id: 'lake', name: 'Lakeshore Links', tag: 'Water on five holes', blurb: 'Morning light off the lake. Carries, wraps and island greens; every pond is out of bounds.', seed: 41,
     len: [92, 118, 80, 134, 100, 74, 126, 96, 110], dog: { 2: 1, 5: -1, 7: 1 }, ponds: { 0: 'right', 2: 'front', 4: 'carry', 6: 'right', 8: 'front' },
+    // after Maple Hill 8 (111 m par 3: any tee shot not safe on the island goes to the drop zone) and Emporia 16's true island in a pond, 18 x 12 m
+    sig: { 2: { name: 'Skipping Stone', note: 'Island in the pond · drop zone', len: 80, par: 3, island: 9.5, ponds: [{ at: [0, 80], r: [18, 17] }], dropZone: [-6, 52], land: [] } },
     hills: 0.8, trees: 0.7, pine: 0.35, fairwayW: 1.2, wind: 1.2, grass: ['#629c3f', '#528b3b', '#407236', '#ecd8a6'], leafHue: 0.3,
     sun: [31, 40, 11, 26, 4.4], sky: [.56, 1.35, '#3b80d6', '#a6cbee'], sunColor: '#fff2e0', fog: ['#c2d8ea', .0052], hemi: ['#a9caf0', '#4f6a42'], water: '#2a7fa8' },
   { id: 'bluff', name: 'Gull Point Bluffs', tag: 'Coastal · exposed · gusty', blurb: 'Headland links above the surf. Nothing stops the wind up here: read the socks, throw low into it and ride it home.', seed: 59,
     len: [98, 124, 88, 142, 110, 80, 156, 96, 118], dog: { 1: 1, 4: -1, 7: 1 }, ponds: { 2: 'right', 5: 'carry', 8: 'front' },
+    // after DeLaveaga 27 "Top of the World" (183 m with a 30 m drop, reachable only because of the drop); the roped edge behind the green is the headland's own
+    sig: { 2: { name: "Crow's Nest", note: '16 m drop · OB long', len: 126, par: 3, land: [[0, -6, 16, 34, 50]], ob: [[[-24, 131], [-12, 135.5], [0, 137], [12, 135.5], [24, 131], [28, 152], [-28, 152]]] } },
     hills: 2.1, trees: 0.22, woods: 1, pine: 0.7, fairwayW: 1.4, wind: 2.8, grass: ['#7fa144', '#709540', '#577a3c', '#e0d2a4'], leafHue: 0.25,
     sun: [40, 44, 12, 24, 3.6], sky: [.45, 1.2, '#3576d0', '#a2c6ea'], sunColor: '#fff4e4', fog: ['#c6d8e6', .004], hemi: ['#a8c8ee', '#6a7446'], water: '#3f8fb0' },
 ];
@@ -95,12 +110,24 @@ export function textTexture(lines, { w = 512, h = 256, bg = '#f3efe4', fg = '#1a
 
 // ---------- hole layout ----------
 function layoutHoles(rng, def) {
-  const LEN = def.len, DOG = def.dog, PONDS = def.ponds;
+  const LEN = def.len, DOG = def.dog, PONDS = def.ponds, SIG = def.sig || {};
   const holes = []; let z = -150;
   for (let i = 0; i < LEN.length; i++) {
-    const len = LEN[i], x = -200 + i * 50 + (rng() - 0.5) * 10;
-    let dir = z + len <= 160 ? 1 : -1; if (i === 0) dir = 1;
-    const tee = [x, z], basket = [x + (rng() - 0.5) * 6, z + dir * len];
+    const A = SIG[i], len = A ? A.len : LEN[i], x = -200 + i * 50 + (rng() - 0.5) * 10;
+    if (A?.z != null) z = A.z;   // an authored hole may name its own tee line (a par 5 needs the whole column)
+    let dir = A?.dir || (z + len <= 160 ? 1 : -1); if (i === 0) dir = 1;
+    const jitter = (rng() - 0.5) * 6, tee = [x, z], basket = [x + (A ? 0 : jitter), z + dir * len];   // the jitter is drawn either way: the holes after an authored one keep their columns
+    if (A) {   // an authored hole: hole-local [right of play, along] to world (holes run along z, so right of play is -dir in x)
+      const at = ([l, a]) => [x - dir * l, z + dir * a];
+      const h = { idx: i, tee, basket, len, par: A.par, dir, way: [tee, ...(A.way || []).map(at), basket], ponds: (A.ponds || []).map(p => { const c = at(p.at); return { x: c[0], z: c[1], rx: p.r[0], rz: p.r[1] }; }), pondKind: null, name: A.name, note: A.note };
+      if (A.land) h.land = A.land;       // its own landforms [right, along, height, radius across, radius along] instead of the stock ridge and hollow
+      if (A.tight) h.tight = A.tight;    // the woods close in to this share of a fairway's width, both sides
+      if (A.ob) h.ob = A.ob.map(poly => poly.map(at));
+      if (A.island) h.island = ring(basket[0], basket[1], A.island);
+      if (A.mandos) h.mandos = A.mandos.map(m => { const c = at(m.at); return { x: c[0], z: c[1], side: m.side }; });
+      if (A.dropZone) h.dropZone = at(A.dropZone);
+      holes.push(h); z = basket[1] + dir * 6; continue;
+    }
     const way = [tee];
     if (DOG[i]) way.push([x + DOG[i] * 16, z + dir * len * 0.55]);
     way.push(basket);
@@ -147,20 +174,21 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // lies, normals, pond levels and disc collisions. This is real course elevation.
   const landforms = holes.map(h => {
     const dx=h.basket[0]-h.tee[0], dz=h.basket[1]-h.tee[1], length=Math.hypot(dx,dz);
-    return { x:h.tee[0],z:h.tee[1],dx:dx/length,dz:dz/length,length,side:h.idx%2?-1:1 };
+    return { x:h.tee[0],z:h.tee[1],dx:dx/length,dz:dz/length,length,side:h.idx%2?-1:1,land:h.land };
   });
   const landformGain=def.id==='meadow'?1.1:def.id==='lake'?.75:1;
   const baseH = (x, z) => {
-    let relief=0;
+    let relief=0,lift=0;
     for(const f of landforms) {
-      const px=x-f.x,pz=z-f.z,along=px*f.dx+pz*f.dz,across=-px*f.dz+pz*f.dx;
+      const px=x-f.x,pz=z-f.z,along=px*f.dx+pz*f.dz,across=-px*f.dz+pz*f.dx;   // across: metres right of the line of play
+      if(f.land){for(const [l,a,hgt,rl,ra] of f.land)lift+=hgt*Math.exp(-(((across-l)/rl)**2+((along-a)/ra)**2));continue;}   // an authored hole's own hills, in metres as written (no course gain)
       const ridge=((along-f.length*.79)/(f.length*.32))**2+((across-f.side*7)/30)**2;
       const hollow=((along-f.length*.27)/(f.length*.23))**2+(across/25)**2;
       const shoulder=((along-f.length*.55)/(f.length*.29))**2+((across-f.side*15)/13)**2;
       const swale=((along-f.length*.61)/(f.length*.29))**2+((across+f.side*12)/10)**2;
       relief+=6.4*Math.exp(-ridge)-1.8*Math.exp(-hollow)+3.8*Math.exp(-shoulder)-2.3*Math.exp(-swale);
     }
-    return relief*landformGain+def.hills*(2.2*noise(x/70+100,z/70+100)+.9*noise(x/24+50,z/24+50)+3.5*noise(x/230+7,z/230+7)-3.3);
+    return relief*landformGain+lift+def.hills*(2.2*noise(x/70+100,z/70+100)+.9*noise(x/24+50,z/24+50)+3.5*noise(x/230+7,z/230+7)-3.3);
   };
   for (const p of ponds) p.level = baseH(p.x, p.z) - 0.3;
   // The level comes from the pond's centre, so on a slope its downhill bank fell away up to ~6 m below the water: the sheet floated over
@@ -168,6 +196,9 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // now built up to just above the waterline, like a dam, and only the drawn sheet counts as water.
   const WATER_R = 1.25, WATER_E = WATER_R ** 2;
   const flats = holes.flatMap(h => [h.tee, h.basket]).map(p => ({ x: p[0], z: p[1], h: baseH(p[0], p[1]) }));
+  // An island green is a level table out to its rope, with a bank beyond it: on a hillside a terrace, in a pond the island itself
+  // (laid over the pond's dug bed at the undug height, so the table stands 0.3 m proud of the water). r: the island's radius.
+  const isles = holes.filter(h => h.island).map(h => ({ x: h.basket[0], z: h.basket[1], h: baseH(h.basket[0], h.basket[1]), r: Math.hypot(h.island[0][0] - h.basket[0], h.island[0][1] - h.basket[1]) }));
   const height = (x, z) => {
     let h = baseH(x, z);
     for (const p of ponds) {
@@ -176,6 +207,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
       if (e > WATER_E && e < 3.2) h = Math.max(h, lerp(p.level + .15, h, smooth(WATER_E, 3.2, e)));
     }
     for (const f of flats) { const d = Math.hypot(x - f.x, z - f.z); if (d < 7) h = lerp(f.h, h, smooth(2.5, 7, d)); }
+    for (const f of isles) { const d = Math.hypot(x - f.x, z - f.z); if (d < f.r + 3.5) h = lerp(f.h, h, smooth(f.r - .5, f.r + 3.5, d)); }
     return h;
   };
   const normal = (x, z) => {
@@ -250,7 +282,8 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
       splats[i * 4] = Math.max(wear, soilMask * .45, (1 - smooth(.4, 1.3, Math.hypot(u - 2.4, v + 2.6))) * .7, smooth(.62, .8, dry) * .5 * (1 - smooth(5, 14, Math.hypot(tx, tz))));
       tmp.multiplyScalar(1 - smooth(.2, .9, wear) * .12);   // trodden turf at the apron's edge
     }
-    for (const p of ponds) { const e = ((x - p.x) / p.rx) ** 2 + ((z - p.z) / p.rz) ** 2; if (e < 2.2) tmp.lerp(cSand, smooth(2.2, 1.1, e) * 0.7); splats[i * 4 + 1] = Math.max(splats[i * 4 + 1], smooth(2.2, 1.25, e)); }
+    const beach = isles.reduce((m, f) => Math.min(m, smooth(f.r - 2, f.r + .5, Math.hypot(x - f.x, z - f.z))), 1);   // an island green in a pond keeps its turf: the pond's sand stops at its bank
+    for (const p of ponds) { const e = ((x - p.x) / p.rx) ** 2 + ((z - p.z) / p.rz) ** 2; if (e < 2.2) tmp.lerp(cSand, smooth(2.2, 1.1, e) * 0.7 * beach); splats[i * 4 + 1] = Math.max(splats[i * 4 + 1], smooth(2.2, 1.25, e) * beach); }
     colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3)); geo.computeVertexNormals();
@@ -293,7 +326,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   const kindOf = (x, z, pine) => pine ? (noise(x / 55 + 300, z / 55 + 300) > .62 ? 'scots' : 'spruce') : (noise(x / 45 + 200, z / 45 + 200) > .47 ? 'birch' : 'broad');
   const stand = (x, z) => {   // where a tree may stand: off the fairway, out of each tee's clearing, ponds and pads
     const fi = fairwayInfo(holes, x, z);
-    const halfW = (7.5 + noise(x / 30, z / 30) * 5) * def.fairwayW;
+    const tight = fi.hole.tight || 1, halfW = (7.5 + noise(x / 30, z / 30) * 5) * def.fairwayW * tight;   // tight: an authored tunnel hole's woods stand closer (and keep both sides, below)
     let skip = fi.d < halfW;
     const route=fi.hole, routeDx=route.basket[0]-route.tee[0], routeDz=route.basket[1]-route.tee[1];
     const side=((x-route.tee[0])*-routeDz+(z-route.tee[1])*routeDx)/Math.hypot(routeDx,routeDz);
@@ -301,7 +334,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
     // guardian grove; trees and their collision records are generated together below.
     const openSide=route.idx%2?-1:1;
     const clearing=smooth(.78,.51,fi.t)*smooth(halfW+28,halfW+4,fi.d);
-    if(side*openSide>0 && clearing>.22) skip=true;
+    if(side*openSide>0 && clearing>.22 && tight===1) skip=true;
     if(fi.t<.16 && fi.d<halfW+15) skip=true;
     for (const p of ponds) if (((x - p.x) / p.rx) ** 2 + ((z - p.z) / p.rz) ** 2 < 1.9) skip = true;
     for (const f of flats) if (Math.hypot(x - f.x, z - f.z) < 7) skip = true;
@@ -324,7 +357,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
     const { fi, halfW, side, openSide, skip } = stand(x, z);
     const edge = Math.min(W / 2 - Math.abs(x), H / 2 - Math.abs(z));
     const grove=.12+1.35*smooth(.32,.70,noise(x/21+3,z/21+11));
-    const prob = edge < 25 ? 0.85 : (fi.d < halfW + 8 ? 0.14 : 0.62) * def.trees * grove;
+    const prob = edge < 25 ? 0.85 : (fi.d < halfW + 8 ? (fi.hole.tight ? 0.45 : 0.14) : 0.62) * def.trees * grove;   // a tunnel hole's walls are woods, not the usual thinned edge
     if (!skip && rng() < prob) {
       const s = 0.8 + rng() * 0.55, guardian=side*openSide<0 && fi.t>.18 && fi.t<.52 && fi.d<halfW+12, pine = !guardian && noise(x / 90 + 500, z / 90 + 500) > 1 - def.pine;
       const rot = rng() * Math.PI * 2; plant(x, z, s, rot, kindOf(x, z, pine), pine);
@@ -1257,8 +1290,11 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
   }
   // 0 on the fairway, 1 in the rough: the flight model uses it for skip, roll and slide friction.
   const rough = (x, z) => { const fi = fairwayInfo(holes, x, z); return clamp((fi.d - 7 * def.fairwayW) / 5, 0, 1); };
-  const world = { height, normal, treesNear, inWater, waterLevel, inBounds, wind: [0, 0], basket: null, ponds, holes, rough, capsules: dressing.capsules, camBlockers: [...dressing.capsules, ...(dressing.camCapsules || [])] };
-  const setHole = i => { const h = holes[i]; tuftHoles.forEach((l, k) => l.forEach(t => { t.visible = k === i; })); world.basket = { x: h.basket[0], y: h.basketY, z: h.basket[1] }; gapHole.value.set(h.basket[0], h.basket[1], gapHole.value.z, h.basketY); const L = Math.hypot(h.tee[0] - h.basket[0], h.tee[1] - h.basket[1]) || 1; gapAim.value.set((h.tee[0] - h.basket[0]) / L, (h.tee[1] - h.basket[1]) / L, gapAim.value.z, gapAim.value.w); };
+  const world = { height, normal, treesNear, inWater, waterLevel, inBounds, wind: [0, 0], basket: null, ponds, holes, rough, capsules: dressing.capsules, camBlockers: [...dressing.capsules, ...(dressing.camCapsules || [])], judge: null };
+  // The hazards of the hole in play (hazards.js): their rope, signs and pad are drawn for that hole only, and world.judge rules on
+  // a throw from its release point, recorded flight and physics result (null on a hole with none: nothing changes there).
+  const hazardProps = buildHazardProps({ holes, height, dry: (x, z) => !inWater(x, z) }); for (const g of hazardProps) if (g) group.add(g);
+  const setHole = i => { const h = holes[i]; hazardProps.forEach((g, k) => { if (g) g.visible = k === i; }); world.judge = hasHazards(h) ? (pos, traj, r) => rule(h, world, pos, traj, r) : null; tuftHoles.forEach((l, k) => l.forEach(t => { t.visible = k === i; })); world.basket = { x: h.basket[0], y: h.basketY, z: h.basket[1] }; gapHole.value.set(h.basket[0], h.basket[1], gapHole.value.z, h.basketY); const L = Math.hypot(h.tee[0] - h.basket[0], h.tee[1] - h.basket[1]) || 1; gapAim.value.set((h.tee[0] - h.basket[0]) / L, (h.tee[1] - h.basket[1]) / L, gapAim.value.z, gapAim.value.w); };
   const update = (dt, t, focus, view, nearFocus = focus, cam) => {   // nearFocus: where the near cascade sits (main.js holds it still through a flight); cam: the lens, for the sets only it sees (treeLod)
     if(view && t-lastCull>.25){lastCull=t;for(const c of clusters){const p=c.boundingSphere.center;const r=c.boundingSphere.radius+155;c.visible=(p.x-view.x)**2+(p.z-view.z)**2<r*r;}}
     if (view) treeLod(view, t, focus, cam);   // trees: 3D near the eye, impostors beyond (the trees section)

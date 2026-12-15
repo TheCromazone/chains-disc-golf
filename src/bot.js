@@ -37,15 +37,15 @@ export async function planBotThrow({ pos, world, difficulty = 'medium', wind, le
     // an easy layup with the mid too
     for (const yaw of [-8, 0, 8]) cands.push({ ...base, throwType: 'backhand', disc: discById('mid'), power: 0.6, yawOffset: yaw, hyzer: 0 });
   }
-  const maxT = putt ? 4 : 12, n = NOISE[difficulty] || NOISE.medium;
+  const judge = world.judge, maxT = putt ? 4 : 12, n = NOISE[difficulty] || NOISE.medium, run = judge ? { maxT, record: true, every: 8 } : { maxT };   // judge: the hole's OB lines, island, mandos and drop zone (hazards.js) rule on the recorded flight, so a line through them scores as the penalty lie it earns
   // metres from the basket the throw leaves you, +45 out of bounds (+TOUCH off the woodwork, past putting range). A holed
   // throw scores `holed` plus its own sliver of dist (how far off the pole it dropped in), so of the lines that go in, the
   // one through the middle of the chains wins: every putt from close range holes thrown perfectly.
-  const score = (sim, holed) => { const r = sim.result; return r.dist + (r.holed ? holed : (r.ob ? 45 : 0) + (!putt && touched(sim.state) ? TOUCH : 0)); };
+  const score = (sim, holed) => { const r = judge ? judge(base.pos, sim.traj, sim.result) : sim.result; return r.dist + (r.holed ? holed : (r.ob ? 45 : 0) + (!putt && touched(sim.state) ? TOUCH : 0)); };
   let sliceStart = performance.now();
   const breathe = async () => { if (performance.now() - sliceStart > 4) { await yieldFrame(); sliceStart = performance.now(); } };
   for (const c of cands) {
-    const sim = simulate(c, world, { maxT });
+    const sim = simulate(c, world, run);
     c.score = score(sim, -1000); c.mean = score(sim, HOLED);   // thrown perfectly, a holed line wins outright
     await breathe();
   }
@@ -56,7 +56,7 @@ export async function planBotThrow({ pos, world, difficulty = 'medium', wind, le
     const lead = [...cands].sort((p, q) => p.score - q.score).slice(0, LEAD);
     for (const c of lead) {
       let sum = c.mean;   // the perfect throw counts as one more sample
-      for (const e of errs) { sum += score(simulate(withError(c, PLAN, e), world, { maxT }), HOLED); await breathe(); }
+      for (const e of errs) { sum += score(simulate(withError(c, PLAN, e), world, run), HOLED); await breathe(); }
       c.mean = sum / (errs.length + 1);
     }
     best = lead.reduce((a, c) => c.mean < a.mean ? c : a);

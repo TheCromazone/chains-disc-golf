@@ -18,6 +18,7 @@ import { createAimLine, createAimChevrons } from './aim-line.js';
 import { setupInput } from './input.js';
 import { createCoach } from './coach.js';
 import { planBotThrow } from './bot.js';
+import { verdict } from './hazards.js';
 import { createNet } from './net.js';
 import { icon } from './icons.js';
 import { MAX_PLAYERS, PROTOCOL_VERSION, safeName, roomName, uniqueName, turnKey, lobbyPublic, validateThrowRequest, sanitizeAvatar, safeColor, safeOrder, safeRoom, tokenTag } from './protocol.js';
@@ -418,7 +419,7 @@ function startHole() {
   UI.setControlsEnabled(false); UI.waiting(null); preview.visible = false;
   G.phase = 'intro'; G.introT = reducedMotion ? introDur(h) : 0; G.aim.pitch = 0; cam.mode = 'intro'; G.overview = false;
   // Broadcast-style title over the flyover (the HUD is hidden while data-phase is 'intro'; set it now so the HUD never flashes).
-  const title = $('holeTitle'); if (title) { title.classList.remove('out'); title.firstElementChild.textContent = `Hole ${G.holeIdx + 1}`; title.querySelector('span').textContent = `Par ${h.par} · ${Math.round(h.len)} m`; }
+  const title = $('holeTitle'); if (title) { title.classList.remove('out'); title.firstElementChild.textContent = `Hole ${G.holeIdx + 1}${h.name ? ` · ${h.name}` : ''}`; title.querySelector('span').textContent = `Par ${h.par} · ${Math.round(h.len)} m${h.note ? ` · ${h.note}` : ''}`; }   // a signature hole's name and its hazard note (course.js sig)
   document.body.dataset.phase = 'intro';
 }
 function updateWindHud() {
@@ -562,7 +563,8 @@ function runSim(params) {
   }
   if (!isDone(s)) s.mode = 'rest';
   traj.push([rnd(s.p[0]), rnd(s.p[1]), rnd(s.p[2]), rnd(s.n[0]), rnd(s.n[1]), rnd(s.n[2]), rnd(s.spinRate)]);
-  return { traj, events, result: resultOf(s, world) };
+  const result = resultOf(s, world); world.judge?.(params.pos, traj, result);   // the hole's OB lines, island, mandos and drop zone (hazards.js): ruled here, so the host's result carries it to every client
+  return { traj, events, result };
 }
 // A guest's throw request (or the host's replay of it) can be lost, e.g. over a relay link that dropped while a phone was locked,
 // and the round then waited forever on "Confirming your throw…". Still waiting on the same turn after 7 s, the guest asks for a
@@ -664,7 +666,7 @@ function resolveThrow(pi, r, f = null) {
     title = UI.scoreName(p.strokes, h.par); sub = `${p.name} · ${p.strokes} throw${p.strokes > 1 ? 's' : ''}`;
     if (p.strokes <= h.par) { const kind = p.strokes === 1 ? 'ace' : p.strokes - h.par <= -2 ? 'eagle' : p.strokes - h.par === -1 ? 'birdie' : 'par'; sfx.fanfare(kind); sfx.applause(); sfx.voice(kind); }
     if (!reducedMotion && p.strokes <= h.par) { const at = p.char.group.position; celebration.burst([at.x, at.y, at.z], p.strokes === 1 || p.strokes < h.par - 1); }
-  } else if (r.ob) { p.strokes++; obFrom = p.lie; p.lie = r.lie; title = 'Out of bounds'; sub = '+1 penalty · play from where it went out'; }
+  } else if (r.ob) { p.strokes++; obFrom = p.lie; p.lie = r.lie; [title, sub] = verdict(r); }
   else { p.lie = r.rest; title = r.thrown < 1 ? 'Dropped it' : `${Math.round(r.thrown)} m · ${world.rough(r.rest[0], r.rest[2]) > .5 ? 'Rough' : 'Fairway'}`; sub = `${r.dist.toFixed(r.dist < 20 ? 1 : 0)} m to the basket${Number.isFinite(r.airTime) ? ` · ${r.airTime.toFixed(1)} s flight` : ''}`; }
   const pickup = !r.holed && p.strokes >= h.par + 5;   // this throw ends the hole at the cap: never a "nice shot"
   // nice: a long throw that ends near the pin, or a putt or approach from inside 20 m that leaves a tap-in (a 10 m putt sliding 5 m past was cheered)
@@ -684,8 +686,8 @@ function resolveThrow(pi, r, f = null) {
   if (p.done) setTimeout(() => { if (G.sessionId === session && G.holeIdx === hole && p.done && G.players.includes(p)) p.discMesh.visible = false; }, 2500);
   // Out of bounds, your own throw off line: DGM's choice, the drop where it went out (a tap anywhere, or 6 s) or a rethrow from the
   // lie it left, both +1. Bots and online rooms keep the drop (the host's result is the room's; the choice would need a message).
-  const choose = !!obFrom && !p.done && isMine(p) && !p.isBot && G.mode !== 'online';
-  if (choose) sub = '+1 penalty either way';   // the pills under it name the two choices
+  const choose = !!obFrom && r.choice !== false && !p.done && isMine(p) && !p.isBot && G.mode !== 'online';   // r.choice false: a missed mando or island has one lie, its drop zone
+  if (choose) { sub = r.dz ? 'Rethrow, or play from the drop zone' : 'Rethrow, or play from where it went out'; $('btnObDrop').textContent = r.dz ? 'Drop zone' : 'Move to lie'; }   // the pills under it name the two choices
   UI.toast(title, sub, r.holed ? 2400 : choose ? 6000 : 2000); UI.setHud({ dist: p.lieDist, holed: r.holed });
   cam.hold = r.holed ? null : { fov: cam.fov, shift: cam.shift };   // a miss holds the landing shot (or the putt's locked frame); only a holed throw cuts to the reaction
   G.phase = 'result'; cam.mode = 'result';
