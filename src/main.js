@@ -23,7 +23,13 @@ import { icon } from './icons.js';
 import { MAX_PLAYERS, PROTOCOL_VERSION, safeName, roomName, uniqueName, turnKey, lobbyPublic, validateThrowRequest, sanitizeAvatar, safeColor, safeOrder, safeRoom, tokenTag } from './protocol.js';
 import * as UI from './ui.js';
 import { createMatches } from './match.js';
-import { unlock, sfx, setMuted, isMuted, audioState } from './audio.js';
+import { unlock, sfx, setMuted, isMuted, audioState, setVolume } from './audio.js';
+// ui: stats, career, settings and the hole map (their hooks below are each marked `ui:`)
+import { createStats } from './stats.js';
+import { createCareer, report } from './career.js';
+import { createSettings, savedMotion, savedVolume, savedQuality } from './settings.js';
+import { createMinimap } from './minimap.js';
+import * as U from './units.js';
 
 const $ = UI.$;
 const COLORS = ['#ff4d3d', '#2f80ff', '#ffd23f', '#38d47a', '#ff7ad9', '#9b6bff', '#ff8a2b', '#16c2d4', '#ffffff', '#151820', '#8e2440', '#b6e33c'];   // twelve: a full room never repeats a jersey
@@ -81,7 +87,8 @@ const assetsIdle = (() => { const m = THREE.DefaultLoadingManager, start = m.ite
   const el = document.querySelector('#loading:not(.hidden) .muted'), pct = Math.round(100 * loaded / total);
   if (el && total > 3 && pct > shown) { shown = pct; el.textContent = `Growing the course… ${pct}%`; } }; }
 const isMobile = matchMedia('(pointer: coarse)').matches || innerWidth < 700;
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const systemReducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let reducedMotion = systemReducedMotion || savedMotion();   // ui: Settings > Motion can ask for it too
 
 const G = {
   phase: 'menu', mode: 'solo', players: [], holeIdx: 0, holeCount: 9, cur: -1, seed: 7,
@@ -94,6 +101,10 @@ const G = {
 };
 try { const saved=JSON.parse(localStorage.getItem('chains.avatar') || '{}');Object.assign(G.avatar,saved);if(saved.glasses==null&&saved.shades)G.avatar.glasses='sport'; G.courseId = localStorage.getItem('chains.course') || 'pine'; } catch { /* private mode */ }
 const saveLocal = (k, v) => { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* ignore */ } };
+// ui: the graphics choice is remembered now, and the stat engine follows the one human whose phone this is (never a bot or a guest)
+G.settings.quality = savedQuality() || G.settings.quality; setVolume(savedVolume());
+const stats = createStats((() => { try { return localStorage; } catch { return null; } })(), COURSES.map(c => c.id)), minimap = createMinimap();
+const statP = () => G.players.find(p => !p.isBot && isMine(p));
 const strHash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
 // ---------- renderer / scene ----------
@@ -356,7 +367,7 @@ function holdDisc(char, mesh, n, spin, throwType) {
   if (ph > .4 && ph < .62) { const u = Math.min(1, (ph - .4) / .07), k = .7 * u * u * (3 - 2 * u); _nrm.lerp(_gt.set(n[0], n[1], n[2]), k).normalize(); }
   setDiscPose(mesh, [_v.x, _v.y, _v.z], [_nrm.x, _nrm.y, _nrm.z], spin);
 }
-function updateHub() { const i = COURSES.findIndex(c => c.id === G.courseId); UI.setHub({ name: G.avatar.name, jersey: G.avatar.jersey, course: COURSES[i], holes: LAYOUTS[i], img: asset('courses', G.courseId) }); }
+function updateHub() { const i = COURSES.findIndex(c => c.id === G.courseId); UI.setHub({ name: G.avatar.name, jersey: G.avatar.jersey, course: COURSES[i], holes: LAYOUTS[i], img: asset('courses', G.courseId), career: career.summary(), settings: settings.summary(G.settings.quality) }); }   // ui: the two doors' lines
 let courseQueue=Promise.resolve(),wantedCourse=null;   // the last course asked for: Play pressed mid-load starts there, not on the one still showing
 function loadCourse(id){wantedCourse=id;courseQueue=courseQueue.catch(()=>{}).then(()=>applyCourse(id));return courseQueue;}
 async function applyCourse(id) {
@@ -404,6 +415,8 @@ async function startGame(config) {
 }
 function startHole() {
   const h = holes[G.holeIdx]; course.setHole(G.holeIdx);
+  // ui: a round's first hole (or an invite turn's one hole, which never files a round) opens the stat card; every hole opens a fresh throw list
+  if (G.holeIdx === 0 || !stats.tracking) stats.beginRound({ courseId: G.courseId, holeCount: G.mode === 'async' ? Infinity : G.holeCount, mode: G.mode }); stats.beginHole();
   const rng = makeRng(G.seed * 31 + G.holeIdx * 7 + 1);
   const ws = rng() * 3.5 * course.def.wind, wa = rng() * Math.PI * 2; world.wind = [Math.cos(wa) * ws, Math.sin(wa) * ws];
   const d = [h.basket[0] - h.tee[0], h.basket[1] - h.tee[1]], L = Math.hypot(d[0], d[1]); d[0] /= L; d[1] /= L;
@@ -418,12 +431,12 @@ function startHole() {
   UI.setControlsEnabled(false); UI.waiting(null); preview.visible = false;
   G.phase = 'intro'; G.introT = reducedMotion ? introDur(h) : 0; G.aim.pitch = 0; cam.mode = 'intro'; G.overview = false;
   // Broadcast-style title over the flyover (the HUD is hidden while data-phase is 'intro'; set it now so the HUD never flashes).
-  const title = $('holeTitle'); if (title) { title.classList.remove('out'); title.firstElementChild.textContent = `Hole ${G.holeIdx + 1}`; title.querySelector('span').textContent = `Par ${h.par} · ${Math.round(h.len)} m`; }
+  const title = $('holeTitle'); if (title) { title.classList.remove('out'); title.firstElementChild.textContent = `Hole ${G.holeIdx + 1}`; title.querySelector('span').textContent = `Par ${h.par} · ${U.dist(h.len)}`; }
   document.body.dataset.phase = 'intro';
 }
 function updateWindHud() {
   const [wx, wz] = world.wind, ws = Math.hypot(wx, wz);
-  UI.setHud({ windText: ws < 0.3 ? 'calm' : `${ws.toFixed(1)} m/s`, windDeg: (Math.atan2(wz, wx) - G.aim.yaw) * 180 / Math.PI - 90 });
+  UI.setHud({ windText: ws < 0.3 ? 'calm' : U.wind(ws), windDeg: (Math.atan2(wz, wx) - G.aim.yaw) * 180 / Math.PI - 90 });
 }
 function honorsOrder(hole = G.holeIdx) {   // best score on the previous hole tees first; a tie keeps that hole's own tee order
   const prev = hole - 1, before = prev >= 0 ? honorsOrder(prev) : G.players;
@@ -495,8 +508,9 @@ function setupTurn(idx) {
   if (!isMine(p) && dist > RUNUP.min && runUpClear(lie, [Math.cos(G.aim.yaw), Math.sin(G.aim.yaw)])) { p.runUp = true; p.char.setThrow('xstep'); p.char.setPhase(0); }
   if (fresh) p.char.snap?.(p.runUp ? null : G.throwType);   // already in the stance for the throw picked above (the run-up's standing start is a throw pose)
   if (p.isBot) { UI.setControlsEnabled(false); preview.visible = false; if (iControl(p)) botTurn(p); else UI.waiting(`${p.name} is throwing…`); }
-  else if (isMine(p)) { UI.setControlsEnabled(true); UI.waiting(null); preview.visible = true; if (G.mode === 'local' && G.players.filter(q => !q.isBot).length > 1) UI.toast(`${p.name}'s throw`, `${Math.round(dist)} m to the basket`, 1600); }
+  else if (isMine(p)) { UI.setControlsEnabled(true); UI.waiting(null); preview.visible = true; if (G.mode === 'local' && G.players.filter(q => !q.isBot).length > 1) UI.toast(`${p.name}'s throw`, `${U.dist(dist)} to the basket`, 1600); }
   else { UI.setControlsEnabled(false); preview.visible = false; UI.waiting(`${p.name} is throwing…`); }
+  mapNow();   // ui: the hole map takes the new lie (a bot's or a guest's too; their aim line has no landing estimate)
   if (G.mode === 'online' && G.net?.isHost) G.net.broadcast({ t: 'turn', sessionId: G.sessionId, turn: turnKey(G) });
 }
 async function botTurn(p) {
@@ -651,6 +665,10 @@ function resolveThrow(pi, r, f = null) {
   G.remoteShot = null;
   if (G.mode === 'async' && G.asyncThrows) G.asyncThrows.push({ t: G.lastParams?.throwType, d: G.lastParams?.discId, m: r.thrown, left: r.dist, ob: r.ob, holed: r.holed });
   const p = G.players[pi], h = holes[G.holeIdx];
+  // ui: one stat event per throw of this phone's own player. Any penalised result is OB to the card, whatever the kind; the play
+  // builder's G.lastThrow (disc, throw, speed) is read when it is there, the launch params when it is not
+  const mine = statP() === p, lt = G.lastThrow || {}, discOf = d => (d && typeof d === 'object' ? d.id : d);
+  if (mine) stats.throw({ tee: p.strokes === 0, from: p.lieDist, to: r.dist, thrown: r.thrown, holed: !!r.holed, ob: !!(r.ob || r.penalty || r.mando), fairway: !!r.rest && world.rough(r.rest[0], r.rest[2]) <= .5, disc: discOf(lt.disc) || G.lastParams?.discId, throwType: lt.throwType || G.lastParams?.throwType, speed: lt.speed });
   p.strokes++;
   let title, sub, obFrom = null;
   if (r.holed) {
@@ -665,11 +683,11 @@ function resolveThrow(pi, r, f = null) {
     if (p.strokes <= h.par) { const kind = p.strokes === 1 ? 'ace' : p.strokes - h.par <= -2 ? 'eagle' : p.strokes - h.par === -1 ? 'birdie' : 'par'; sfx.fanfare(kind); sfx.applause(); sfx.voice(kind); }
     if (!reducedMotion && p.strokes <= h.par) { const at = p.char.group.position; celebration.burst([at.x, at.y, at.z], p.strokes === 1 || p.strokes < h.par - 1); }
   } else if (r.ob) { p.strokes++; obFrom = p.lie; p.lie = r.lie; title = 'Out of bounds'; sub = '+1 penalty · play from where it went out'; }
-  else { p.lie = r.rest; title = r.thrown < 1 ? 'Dropped it' : `${Math.round(r.thrown)} m · ${world.rough(r.rest[0], r.rest[2]) > .5 ? 'Rough' : 'Fairway'}`; sub = `${r.dist.toFixed(r.dist < 20 ? 1 : 0)} m to the basket${Number.isFinite(r.airTime) ? ` · ${r.airTime.toFixed(1)} s flight` : ''}`; }
+  else { p.lie = r.rest; title = r.thrown < 1 ? 'Dropped it' : `${U.dist(r.thrown)} · ${world.rough(r.rest[0], r.rest[2]) > .5 ? 'Rough' : 'Fairway'}`; sub = `${U.dist(r.dist, true)} to the basket${Number.isFinite(r.airTime) ? ` · ${r.airTime.toFixed(1)} s flight` : ''}`; }
   const pickup = !r.holed && p.strokes >= h.par + 5;   // this throw ends the hole at the cap: never a "nice shot"
   // nice: a long throw that ends near the pin, or a putt or approach from inside 20 m that leaves a tap-in (a 10 m putt sliding 5 m past was cheered)
   // the cheer keeps the throw's numbers (DGM's landing callout is the distance thrown): "Nice shot!" used to replace "61 m · Fairway"
-  if (!r.holed && !r.ob && !pickup && r.thrown > 8 && r.dist < (p.lieDist > 20 ? Math.max(8, p.lieDist * .35) : 2.5)) { sub = `${title} · ${r.dist.toFixed(r.dist < 20 ? 1 : 0)} m to go`; title = 'Nice shot!'; sfx.applause(); sfx.voice('nice'); }
+  if (!r.holed && !r.ob && !pickup && r.thrown > 8 && r.dist < (p.lieDist > 20 ? Math.max(8, p.lieDist * .35) : 2.5)) { sub = `${title} · ${U.dist(r.dist, true)} to go`; title = 'Nice shot!'; sfx.applause(); sfx.voice('nice'); }
   // The gallery's verdict: a good throw gets the group clapping (on screen and the other players on the course), a bad one a
   // sad trombone and the thrower's slump. A chain-out already drew its "ohh" in flight.
   const bad = !r.holed && (pickup || r.ob || r.thrown < 1 || r.dist > p.lieDist + 2 || (p.lieDist > 12 && r.thrown < p.lieDist * .3) || (p.lieDist <= 5 && !f?.missReaction));
@@ -678,6 +696,7 @@ function resolveThrow(pi, r, f = null) {
   else if (bad) { UI.react('bad'); sfx.womp(); sfx.voice(r.ob ? 'ob' : 'bad'); p.char.react?.('slump'); }
   else if (r.holed) sfx.claps();
   if (pickup) { p.done = true; p.scores[G.holeIdx] = h.par + 6; title = 'Picked up'; sub = `max score for the hole (${h.par + 6})`; }   // a fixed cap, even when the last throw went out of bounds
+  if (mine && p.done && stats.endHole(h.par, p.scores[G.holeIdx])) updateHub();   // ui: the hole is filed into the career at once (and the clubhouse's career line with it)
   p.lieDist = distToBasket(p.lie[0], p.lie[2]);
   p.marker.position.set(p.lie[0], world.height(p.lie[0], p.lie[2]) + 0.04, p.lie[2]); p.marker.visible = !p.done;
   const session = G.sessionId, hole = G.holeIdx;
@@ -715,6 +734,7 @@ function endHole() {
   }
   const final = G.holeIdx >= G.holeCount - 1;
   UI.renderScorecard({ players: G.players, holes: holes.slice(0, G.holeCount), holeIdx: G.holeIdx, final, isHost: G.net?.isHost, online: G.mode === 'online', best: final ? personalBest() : null });
+  report(stats, COURSE_IDS);   // ui: the Stats and Highlights tabs, when this phone's player has a card for the round
 }
 // Personal best per course and hole count for the one human on this phone (solo and online rounds; pass & play has several).
 function personalBest() {
@@ -755,7 +775,8 @@ function toMenu() {
   input.cancel(); for (const t of disconnectTimers.values()) clearTimeout(t); disconnectTimers.clear(); deferredNet = [];
   G.sessionId = ''; G.cur = -1; G.nextRequested = null; G.syncing = false; G.room = null; $('online').classList.remove('in-room');
   G.phase = 'menu'; G.flight = null; G.pending = null; G.tween = null; cam.mode = 'menu'; G.inbox = [];
-  clearPlayers(); preview.visible = false; for (const id of ['hud', 'score', 'online', 'setup', 'courses', 'locker']) UI.hide(id); UI.show('menu');
+  clearPlayers(); preview.visible = false; for (const id of ['hud', 'score', 'online', 'setup', 'courses', 'locker', 'career', 'settings']) UI.hide(id); UI.show('menu');
+  stats.endRound(); minimap.hide(); updateHub();   // ui
   hero.group.visible = true; course.setHole(0); placeHero();
   if (G.net) { G.net.close(); G.net = null; }
   G.mode = 'solo'; G.matchId = null; matches.refreshBadge(); roomMark(null);
@@ -804,6 +825,8 @@ function gestureParams(power, lateral) {
   return o;
 }
 const previewWorld = () => ({ ...world, treesNear: () => [], basket: world.basket });
+// ui: the hole map (minimap.js) gets the lie, the aim and, while the guide plans this player's throw, where it lands
+function mapNow() { const p = curP(), h = holes[G.holeIdx], sp = G.shotPreview; if (p && h) minimap.update({ hole: h, idx: G.holeIdx, def: course.def, lie: p.lie, yaw: G.aim.yaw, land: preview.visible && sp?.rest ? sp.rest : null, color: p.color }); }
 function updatePreview() {
   if (!preview.visible) return;
   const now = performance.now();
@@ -822,7 +845,7 @@ function updatePreview() {
   const estimate = shotGuide.set(r.result, world, G.throwType === 'putt');
   shotGuide.group.visible = guided;
   UI.setShotPlan(guided ? { ...estimate, power: pw } : null, assist ? G.previewPower : null);
-  G.shotPreview = { ...estimate, power: pw, rest: r.result.rest, guided };
+  G.shotPreview = { ...estimate, power: pw, rest: r.result.rest, guided }; mapNow();
   // A drive's ribbon starts 1.5 m out, at his shoulder, instead of slashing across his back. A putt's leaves his hand, depth tested:
   // from behind his shoulder its first metre runs behind his body, so it emerges from him instead of dropping in from the upper
   // right (its first 1.5 m, rising, sat over his head in the putt lens) or painting over him.
@@ -1558,17 +1581,31 @@ try { G.settings.order = safeOrder(localStorage.getItem('chains.order')); } catc
 UI.seg('orderSeg', setOrder); UI.seg('setupOrderSeg', setOrder); setOrder(G.settings.order);
 $('qualSeg').querySelector(`[data-v="${G.settings.quality}"]`)?.classList.add('on'); $('qualSeg').querySelector(`[data-v="${G.settings.quality === 'low' ? 'high' : 'low'}"]`)?.classList.remove('on');
 let gfxSwitch = Promise.resolve();   // a graphics switch in flight: Play waits for it, and taps in a row apply in order
-UI.seg('qualSeg', v => { G.settings.quality = v; resize(); gfxSwitch = gfxSwitch.catch(() => {}).then(async () => { await loadModels(renderer, v); await loadCourse(G.courseId); makeHero(); upgradeBodies(); }); });
+UI.seg('qualSeg', v => { G.settings.quality = v; saveLocal('chains.quality', v); updateHub(); resize(); gfxSwitch = gfxSwitch.catch(() => {}).then(async () => { await loadModels(renderer, v); await loadCourse(G.courseId); makeHero(); upgradeBodies(); }); });
 // Mobile's full-detail bodies land after the first frame: rebuild the clubhouse athlete on them, and the round's athletes while the
 // player lines up his own shot (otherwise at the next turn change)
 function upgradeBodies() { fullBodies.then(async up => { while (warming) await warming; if (!up) return; if (hero?.group.visible) makeHero(); const p = curP(); if (p && G.phase === 'aim' && isMine(p) && !p.runUp) G.players.forEach(upgradeBody); }); }
 for (const type of ['touchend', 'pointerup', 'click']) document.addEventListener(type, unlock, { capture: true, passive: true });   // audio.js: which gestures can start sound
 
 const me = () => ({ name: G.avatar.name.trim() || 'You', avatar: G.avatar });
-$('btnSolo').onclick = () => G.phase === 'menu' && startGame({ mode: 'solo', holeCount: +G.settings.holes, order: G.settings.order, players: [me(), { name: BOT_NAMES[0], isBot: true, difficulty: G.settings.difficulty }, { name: BOT_NAMES[1], isBot: true, difficulty: G.settings.difficulty }] });
+// ui: the career sheet and the settings sheet. Both open over the clubhouse; Settings also opens over a round (the tools menu),
+// where it comes back to the HUD and reprints whatever is on it in the chosen units.
+const career = createCareer({ stats, courses: COURSES, onBack: () => { career.close(); UI.show('menu'); }, onPlay: () => { career.close(); UI.show('menu'); $('btnSolo').click(); } });
+$('btnCareer').onclick = () => { UI.hide('menu'); career.open(G.avatar.name.trim()); sfx.click(); };
+const reprint = () => { updateHub(); const p = curP(), h = holes?.[G.holeIdx]; if (!p || !h || G.phase === 'menu') return; UI.setHud({ par: h.par, len: h.len, dist: p.lieDist, circle: p.lieDist <= 10, elev: h.basketY - p.lie[1] }); updateWindHud(); G.previewDirty = true; };
+const settings = createSettings({
+  units: reprint, volume: setVolume, coach: () => coach.replay(), reset: () => { stats.reset(); updateHub(); },
+  muted: m => { setMuted(m); UI.setSoundMuted(m); saveLocal('chains.muted', m ? '1' : '0'); if (!m) sfx.click(); },
+  hand: v => onAvatarChange('hand', v), motion: r => { reducedMotion = systemReducedMotion || r; },
+  read: () => ({ muted: isMuted(), hand: G.avatar.hand, quality: G.settings.quality }),
+  closed: () => { if (G.phase === 'menu') UI.show('menu'); },
+});
+$('btnSettings').onclick = () => { UI.hide('menu'); settings.open(false); sfx.click(); };
+$('btnInSettings').onclick = () => settings.open(true);
+$('btnSolo').onclick =() => G.phase === 'menu' && startGame({ mode: 'solo', holeCount: +G.settings.holes, order: G.settings.order, players: [me(), { name: BOT_NAMES[0], isBot: true, difficulty: G.settings.difficulty }, { name: BOT_NAMES[1], isBot: true, difficulty: G.settings.difficulty }] });
 
 // courses + locker room
-$('btnCourses').onclick = () => { UI.hide('menu'); UI.show('courses'); cam.mode = 'courses'; sfx.click(); UI.renderCourseCards(COURSES, LAYOUTS, G.courseId, async id => { sfx.click(); UI.hide('courses'); UI.show('menu'); cam.mode = 'menu'; await loadCourse(id); }, id => asset('courses', id)); };
+$('btnCourses').onclick = () => { UI.hide('menu'); UI.show('courses'); cam.mode = 'courses'; sfx.click(); UI.renderCourseCards(COURSES, LAYOUTS, G.courseId, async id => { sfx.click(); UI.hide('courses'); UI.show('menu'); cam.mode = 'menu'; await loadCourse(id); }, id => asset('courses', id), id => { const b = stats.data.courses[id]?.[G.settings.holes]?.best; return b == null ? '' : `Best ${b === 0 ? 'E' : b > 0 ? `+${b}` : `−${-b}`}`; }); };   // ui: the card's best for the holes picked
 $('btnCoursesBack').onclick = () => { UI.hide('courses'); UI.show('menu'); cam.mode = 'menu'; };
 let heroTimer = null;
 const onAvatarChange = (k, v) => { G.avatar[k] = v; saveLocal('chains.avatar', G.avatar); updateHub(); if (k === 'name') return; if (['eyes','eyeColor','brows','nose','mouth','facialHair','glasses','shades'].includes(k)) { hero?.setFace?.(G.avatar); return; } clearTimeout(heroTimer); heroTimer = setTimeout(makeHero, 120); };
@@ -1943,7 +1980,7 @@ setTimeout(async () => {
   await Promise.all([warmShaders(), assetsIdle()]);
   UI.hide('loading'); try { sessionStorage.removeItem('chains.bootRetry'); } catch { /* private mode */ }   // booted: the next failure gets its own automatic reload (index.html)
   loop(); upgradeBodies();   // after the warm-up: rebuilding the hero while compileAsync polls its materials threw and stalled boot 6 s
-  window.__chains = { G, renderer, scene, camera, course, world, holes, cam, AIM, input, coach, get hero() { return hero; }, get post() { return post; }, puffs, get windFx() { return windFx; }, renderFrame: draw, taa, performance: () => ({ frameMs: frameAverage * 1000, resolutionScale, postEnabled, ratio: renderer.getPixelRatio() }), startGame, nextTurn, doThrow, runSim, RUNUP, resolveThrow, flightPlan, setupTurn, loadCourse, makeHero, THREE, aimSpot, AIM_SPOTS, aimSpotFor };
+  window.__chains = { G, renderer, scene, camera, course, world, holes, cam, AIM, input, coach, stats, career, settings, get hero() { return hero; }, get post() { return post; }, puffs, get windFx() { return windFx; }, renderFrame: draw, taa, performance: () => ({ frameMs: frameAverage * 1000, resolutionScale, postEnabled, ratio: renderer.getPixelRatio() }), startGame, nextTurn, doThrow, runSim, RUNUP, resolveThrow, flightPlan, setupTurn, loadCourse, makeHero, THREE, aimSpot, AIM_SPOTS, aimSpotFor };
   const params = new URLSearchParams(location.search || location.hash.replace(/^#/, '?')), invite = (params.get('room') || '').toUpperCase(); if (/^[A-Z2-9]{4}$/.test(invite)) { const back = inRoom() === invite; openLive(invite); if (back) { $('onlineTitle').textContent = `Back to room ${invite}`; UI.hide('inviteNote'); $('btnJoin').click(); } }   // a reload mid-room: straight back in, not "type your name, then tap Join"
   else { matches.boot(); if (params.get('friends') === '1' && !matches.isOpen()) matches.open(); }   // ?friends=1: a host's "play online" lands on Friends
   if (['host', 'name', 'home', 'friends'].some(k => params.has(k))) { const u = new URL(location.href); for (const k of ['host', 'name', 'home', 'friends']) u.searchParams.delete(k); history.replaceState(null, '', u.pathname + u.search + u.hash); }   // kept for the tab in sessionStorage

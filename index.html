@@ -63,9 +63,12 @@
       <button id="btnTarget" title="Aim at basket" aria-label="Aim at basket"><span data-icon="target"></span><span>Aim</span></button>
       <button id="btnOverview" title="Overview" aria-label="Overview"><span data-icon="map"></span><span>Overview</span></button>
       <button id="btnFull" class="hidden" title="Full screen" aria-label="Full screen" aria-pressed="false"><span data-icon="expand"></span><span>Full screen</span></button>
+      <button id="btnInSettings" title="Settings" aria-label="Settings"><span data-icon="sliders"></span><span>Settings</span></button>
       <button id="btnMenu" title="Menu" aria-label="Menu"><span data-icon="back"></span><span>Clubhouse</span></button>
     </div>
   </div>
+  <!-- ui: the hole from above (src/minimap.js): tee, fairway, water, the lie, the aim and its landing; a tap grows it -->
+  <button id="minimap" class="hidden" aria-label="Hole map" aria-expanded="false"><span class="mm-head"><b id="mmHole">Hole 1</b><span id="mmPar">Par 3</span></span><span id="mmArt"></span><span class="mm-foot" id="mmFoot"></span></button>
   <div id="react" aria-hidden="true"></div>
   <div id="toast" role="status" aria-live="polite"><b id="toastTitle"></b><span id="toastSub"></span></div>
   <!-- out of bounds, your own throw: DGM's choice (UI.obChoice); a tap anywhere else, or 6 s, plays the drop -->
@@ -96,22 +99,60 @@
     <button class="big primary play-cta" id="btnSolo"><span data-icon="play"></span><span class="cta-copy"><strong>Play round</strong><small>Solo · take on the bots</small></span><span class="cta-end" data-icon="arrow"></span></button>
     <div class="row2"><button class="big mode-btn" id="btnLocal"><span data-icon="players"></span><span>Pass &amp; play</span></button><button class="big mode-btn" id="btnOnline"><span data-icon="online"></span><span>Friends</span><b id="matchBadge" class="match-badge hidden" aria-label="Matches waiting on you"></b></button></div>
     <button class="ccard" id="btnCourses"><div class="cmap" id="hubMap"></div><div class="cinfo"><span class="eyebrow">Selected course</span><b id="hubCourse">Pine Hollow</b><span class="muted" id="hubCourseSub"></span></div><span class="chev" data-icon="chevron"></span></button>
-    <details class="round-opts" id="roundOpts"><summary><span data-icon="sliders"></span><span class="ro-title">Round settings</span><span class="ro-sum" id="roundSum"></span><span class="ro-chev" data-icon="chevron"></span></summary>
-    <div class="round-settings">
+    <!-- ui: the round's own two choices stay on the sheet; graphics, turn order and the rest live in Settings (#settings) -->
+    <div class="round-setup" id="roundSetup">
       <div class="f"><span id="holesLabel">Holes</span><div class="seg" id="holesSeg" role="group" aria-labelledby="holesLabel"><button data-v="3">3</button><button data-v="9" class="on">9</button></div></div>
       <div class="f"><span id="botsLabel">Bots</span><div class="seg" id="diffSeg" role="group" aria-labelledby="botsLabel"><button data-v="easy">Easy</button><button data-v="medium" class="on">Medium</button><button data-v="hard">Hard</button></div></div>
-      <div class="f gfx"><span id="graphicsLabel">Graphics</span><div class="seg" id="qualSeg" role="group" aria-labelledby="graphicsLabel"><button data-v="low">Mobile</button><button data-v="high" class="on">Desktop</button></div></div>
-      <div class="f turns"><span id="turnsLabel">Turns</span><div class="seg" id="orderSeg" role="group" aria-labelledby="turnsLabel"><button data-v="away" class="on" title="Farthest from the basket throws next, like a real round">Real order</button><button data-v="through" title="Each player plays out the whole hole, then the next one tees off">All at once</button></div></div>
-    </div></details>
+    </div>
+    <div class="row2 hub-links">
+      <button class="hub-link" id="btnCareer"><span data-icon="trophy"></span><span class="hl-copy"><b>Career</b><small id="hubCareerSub">Stats &amp; badges</small></span></button>
+      <button class="hub-link" id="btnSettings"><span data-icon="sliders"></span><span class="hl-copy"><b>Settings</b><small id="hubSettingsSub">Graphics · units · sound</small></span></button>
+    </div>
   </div>
 </div>
 
-<div id="courses" class="overlay hidden">
-  <div class="panel stack">
-    <div class="eyebrow"><span data-icon="flag"></span>The destinations</div>
-    <h2>Choose a course</h2>
-    <div class="stack" id="courseList"></div>
-    <button id="btnCoursesBack"><span data-icon="back"></span><span>Back</span></button>
+<!-- ui: career (src/career.js): headline numbers, then Stats | Courses | Rounds | Badges -->
+<div id="career" class="overlay sheet hidden">
+  <div class="panel">
+    <div class="sheet-head"><div><div class="eyebrow"><span data-icon="trophy"></span><span id="careerEyebrow">Your card</span></div><h2>Career</h2></div><div class="career-heads" id="careerHeads"></div><button id="btnCareerBack" class="sheet-close"><span data-icon="back"></span><span>Back</span></button></div>
+    <div class="tabs" id="careerTabs" role="tablist" aria-label="Career"><button role="tab" data-tab="stats">Stats</button><button role="tab" data-tab="courses">Courses</button><button role="tab" data-tab="rounds">Rounds</button><button role="tab" data-tab="badges">Badges<i id="careerBadgeCount"></i></button></div>
+    <div class="sheet-body" id="careerBody" role="tabpanel"></div>
+  </div>
+</div>
+
+<!-- ui: settings (src/settings.js). #qualSeg and #orderSeg keep their ids: main.js and tools/capture.mjs drive them -->
+<div id="settings" class="overlay sheet hidden">
+  <div class="panel">
+    <div class="sheet-head"><div><div class="eyebrow"><span data-icon="sliders"></span>Set it up your way</div><h2>Settings</h2></div><button id="btnSettingsBack" class="sheet-close primary"><span data-icon="check"></span><span>Done</span></button></div>
+    <div class="sheet-body set-grid">
+      <section class="set-group" aria-labelledby="setGfx"><h3 id="setGfx">Graphics</h3>
+        <div class="set-row gfx"><span id="graphicsLabel">Quality<small id="qualNote">Easy on battery</small></span><div class="seg" id="qualSeg" role="group" aria-labelledby="graphicsLabel"><button data-v="low">Mobile</button><button data-v="high" class="on">Desktop</button></div></div>
+        <div class="set-row"><span id="unitsLabel">Distances<small>HUD and cards</small></span><div class="seg" id="unitsSeg" role="group" aria-labelledby="unitsLabel"><button data-v="m" class="on">Metres</button><button data-v="ft">Feet</button></div></div>
+      </section>
+      <section class="set-group" aria-labelledby="setAudio"><h3 id="setAudio">Audio</h3>
+        <div class="set-row"><label for="volRange">Volume<small id="volText">100%</small></label><input type="range" id="volRange" min="0" max="100" step="5" value="100"></div>
+        <div class="set-row"><span id="soundLabel">Sound<small>Chains and calls</small></span><div class="seg" id="soundSeg" role="group" aria-labelledby="soundLabel"><button data-v="on" class="on">On</button><button data-v="off">Muted</button></div></div>
+      </section>
+      <section class="set-group" aria-labelledby="setControls"><h3 id="setControls">Controls</h3>
+        <div class="set-row hand"><span id="handLabel">Throwing hand<small id="handNote">Mirrors every throw</small></span><div class="seg" id="handSeg" role="group" aria-labelledby="handLabel"><button data-v="right" class="on">Right</button><button data-v="left">Left</button></div></div>
+        <div class="set-row turns"><span id="turnsLabel">Turns<small id="orderNote">Who's next</small></span><div class="seg" id="orderSeg" role="group" aria-labelledby="turnsLabel"><button data-v="away" class="on" title="Farthest from the basket throws next, like a real round">Real order</button><button data-v="through" title="Each player plays out the whole hole, then the next one tees off">All at once</button></div></div>
+        <div class="set-row"><span>Coach tips<small id="coachNote">First-round tutorial</small></span><button id="btnSetCoach">Replay</button></div>
+      </section>
+      <section class="set-group" aria-labelledby="setAccess"><h3 id="setAccess">Accessibility</h3>
+        <div class="set-row"><span id="motionLabel">Motion<small>Flyovers, confetti</small></span><div class="seg" id="motionSeg" role="group" aria-labelledby="motionLabel"><button data-v="full" class="on">Full</button><button data-v="reduced">Reduced</button></div></div>
+        <div class="set-row"><span id="hudTextLabel">HUD text<small>Plate and tags</small></span><div class="seg" id="hudTextSeg" role="group" aria-labelledby="hudTextLabel"><button data-v="std" class="on">Standard</button><button data-v="large">Large</button></div></div>
+      </section>
+      <section class="set-group set-data" aria-labelledby="setData"><h3 id="setData">Data</h3>
+        <div class="set-row"><span>Career stats<small id="dataNote">Kept on this device only</small></span><span class="set-confirm"><button id="btnResetStats">Reset stats</button><button id="btnResetNo" class="hidden">Keep</button><button id="btnResetYes" class="hidden danger">Erase</button></span></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="courses" class="overlay sheet hidden">
+  <div class="panel">
+    <div class="sheet-head"><div><div class="eyebrow"><span data-icon="flag"></span>The destinations</div><h2>Choose a course</h2></div><button id="btnCoursesBack" class="sheet-close"><span data-icon="back"></span><span>Back</span></button></div>
+    <div class="sheet-body course-grid" id="courseList"></div>
   </div>
 </div>
 
@@ -222,12 +263,15 @@
 
 <div id="score" class="overlay hidden">
   <div class="panel stack">
-    <div class="eyebrow"><span data-icon="trophy"></span>Round report</div>
+    <!-- ui: the folder tab is three now (src/career.js report): the card, this round's stat lines, its highlights -->
+    <div class="score-tabs"><div class="eyebrow"><span data-icon="trophy"></span>Round report</div><div class="tabs hidden" id="scoreTabs" role="tablist" aria-label="Round report"><button role="tab" data-tab="card" class="on">Scorecard</button><button role="tab" data-tab="stats">Stats</button><button role="tab" data-tab="high">Highlights<i id="scoreNew"></i></button></div></div>
     <h2 id="scoreTitle">Scorecard</h2>
     <div class="score-body">
       <div id="scoreBest" class="muted hidden"></div>
       <div id="scoreStand"></div>
       <div class="score-grid"><table id="scoreTable"></table></div>
+      <div class="score-pane" id="scoreStats" role="tabpanel"></div>
+      <div class="score-pane" id="scoreHigh" role="tabpanel"></div>
       <div class="row score-actions"><button id="btnScoreMenu"><span data-icon="menu"></span><span>Menu</span></button><button class="primary" id="btnScoreNext" style="flex:1">Next hole</button></div>
       <div id="scoreWait" class="muted hidden">Waiting for the host…</div>
     </div>

@@ -1,11 +1,11 @@
 // The local player's stat engine: per-throw events roll up to a hole, a round and a career, kept in localStorage.
-// Pure (no DOM, no three): test/stats.test.mjs runs it in node. Definitions are the scoring apps' (UDisc Live / PDGA Live):
+// Pure (no DOM, no three): test/stats.test.mjs runs it in node. Definitions are UDisc's (research notes, section 7.2):
 //   fairway hit   the tee shot stays in bounds and lands on the fairway, or inside Circle 2
-//   in regulation reaching the circle with a putt left for birdie: par - 2 strokes or fewer, penalties counted
+//   in regulation reaching the circle with two throws left for par: par - 2 strokes or fewer, penalties counted
 //   parked        in regulation inside the 3.3 m (11 ft) bullseye
-//   scramble      par or better on a hole where the tee shot missed the fairway or any throw went out of bounds
+//   scramble      par or better on a hole where Circle 2 in regulation was missed
 //   C1X putting   putts from Circle 1 (10 m) leaving out the 3.3 m tap-ins; C2 putting is 10-20 m. Any throw from inside counts
-//   OB rate       holes with a penalty throw / holes played
+//   OB rate       OB throws / holes played (as UDisc Live player pages print it; no written definition found)
 //   throw-in      holed from outside Circle 2 (an ace is its own line)
 export const C1 = 10, C2 = 20, TAP_IN = 3.3, KEY = 'chains.stats.v1', KEEP = 30;
 const SUMS = ['holes', 'throws', 'strokes', 'toPar', 'fwHit', 'fwN', 'parked', 'c1r', 'c2r', 'scr', 'scrN', 'c1Made', 'c1Att', 'c1xMade', 'c1xAtt', 'c2Made', 'c2Att', 'obHoles', 'obThrows', 'throwIns', 'aces', 'eagles', 'birdies', 'pars', 'bogeys', 'doubles'];
@@ -37,7 +37,7 @@ export function holeStats(throws, par, strokes) {
     s.topSpeed = Math.max(s.topSpeed, num(t.speed));
   }
   if (tee) { s.fwN = 1; s.fwHit = !tee.ob && (tee.holed || tee.fairway || tee.to <= C2) ? 1 : 0; if (!tee.ob) s.longDrive = num(tee.thrown); }
-  const miss = (tee && !s.fwHit) || ob > 0; s.scrN = miss ? 1 : 0; s.scr = miss && strokes <= par ? 1 : 0;
+  s.scrN = s.c2r ? 0 : 1; s.scr = !s.c2r && strokes <= par ? 1 : 0;
   s.obThrows = ob; s.obHoles = ob ? 1 : 0;
   const d = strokes - par; s[s.aces ? 'aces' : d <= -2 ? 'eagles' : d === -1 ? 'birdies' : d === 0 ? 'pars' : d === 1 ? 'bogeys' : 'doubles'] = 1;
   return s;
@@ -51,10 +51,10 @@ export function roundStats(holes, scores = [], pars = []) {
 export const pct = (a, b) => (b > 0 ? a / b : null);   // null: nothing to rate yet (an empty state, not a 0%)
 // The lines the report and the career screen print, in the order a broadcast reads them. inv: lower is better.
 export const LINES = [
-  { id: 'fw', name: 'Fairway hits', of: s => [s.fwHit, s.fwN] }, { id: 'c1r', name: 'Circle 1 in regulation', of: s => [s.c1r, s.holes] },
-  { id: 'c2r', name: 'Circle 2 in regulation', of: s => [s.c2r, s.holes] }, { id: 'parked', name: 'Parked', of: s => [s.parked, s.holes] },
+  { id: 'fw', name: 'Fairway hits', of: s => [s.fwHit, s.fwN] }, { id: 'c1r', name: 'C1 in regulation', of: s => [s.c1r, s.holes] },
+  { id: 'c2r', name: 'C2 in regulation', of: s => [s.c2r, s.holes] }, { id: 'parked', name: 'Parked', of: s => [s.parked, s.holes] },
   { id: 'scr', name: 'Scramble', of: s => [s.scr, s.scrN] }, { id: 'c1x', name: 'C1X putting', of: s => [s.c1xMade, s.c1xAtt] },
-  { id: 'c2', name: 'C2 putting', of: s => [s.c2Made, s.c2Att] }, { id: 'ob', name: 'OB rate', of: s => [s.obHoles, s.holes], inv: true },
+  { id: 'c2', name: 'C2 putting', of: s => [s.c2Made, s.c2Att] }, { id: 'ob', name: 'OB rate', of: s => [s.obThrows, s.holes], inv: true },
 ];
 
 const fresh = () => ({ v: 1, career: { ...blank(), rounds: 0 }, courses: {}, rounds: [], badges: {} });
@@ -82,7 +82,7 @@ export const BADGES = [
   { id: 'throwin', name: 'Throw-in', how: d => `Hole out from outside ${d(C2)}.`, has: x => x.career.throwIns >= 1 },
   { id: 'turkey', name: 'Turkey', how: () => 'Card three birdies in a row.', has: x => x.career.streak >= 3 },
   { id: 'money', name: 'Money putter', how: () => 'Make 25 putts from Circle 1X.', of: x => [x.career.c1xMade, 25] },
-  { id: 'scrambler', name: 'Scrambler', how: () => 'Save par 10 times after a missed fairway or OB.', of: x => [x.career.scr, 10] },
+  { id: 'scrambler', name: 'Scrambler', how: () => 'Save par 10 times after missing the green in regulation.', of: x => [x.career.scr, 10] },
   { id: 'clean', name: 'Clean card', how: () => 'Finish 9 holes without a bogey.', has: (x, r) => !!r && full(r) && r.s.bogeys + r.s.doubles === 0 },
   { id: 'dry', name: 'In bounds', how: () => 'Finish 9 holes without going OB.', has: (x, r) => !!r && full(r) && r.s.obThrows === 0 },
   { id: 'fairways', name: 'Fairway finder', how: () => 'Hit every fairway in a 9-hole round.', has: (x, r) => !!r && full(r) && r.s.fwHit === r.s.fwN },
@@ -105,10 +105,10 @@ export function createStats(storage = null, courseIds = []) {
     get tracking() { return !!round; },
     beginRound({ courseId, holeCount, mode = 'solo' }) { round = { course: courseId, n: holeCount, mode, holes: [], scores: [], pars: [], badges: [] }; hole = null; },
     beginHole() { if (round) hole = []; },
-    throw(ev) { hole?.push(ev); },
+    throw(ev) { if (hole && (hole.length || ev.tee !== false)) hole.push(ev); },   // a hole joined after its tee shot (a restored room) has no fairway to rate: it is left off the card
     // files the hole into the career at once (a round left early keeps its throws); returns what it earned
     endHole(par, strokes) {
-      if (!round || !hole) return null;
+      if (!round || !hole?.length) return null;
       const hs = holeStats(hole, par, strokes); hole = null;
       round.holes.push(hs); round.scores.push(strokes); round.pars.push(par);
       const rs = roundStats(round.holes, round.scores, round.pars);

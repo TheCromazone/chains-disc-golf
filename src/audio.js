@@ -13,7 +13,7 @@ export function unlock() {
   if (ctx) { if (ctx.state !== 'running') { session(); ctx.resume().catch(() => {}); prime(); } return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
   session(); try { ctx = new AC(); } catch { return; } prime();   // refused (a locked-down browser): no sound, and no error on every tap
-  master = ctx.createGain(); master.gain.value = muted ? 0 : VOL;
+  master = ctx.createGain(); master.gain.value = muted ? 0 : VOL * vol;
   // a peak limiter, not a bus compressor (it squeezed everything over -20 dBFS at 12:1, so the chains and a fanfare ducked each
   // other and the mix sat ~10 dB under a phone's other apps), after a high-pass that keeps sub-bass a phone can't play from
   // driving it
@@ -35,7 +35,9 @@ export function unlock() {
 function session() { try { if (navigator.audioSession) navigator.audioSession.type = muted ? 'ambient' : 'playback'; } catch { /* not settable here */ } }
 function prime() { try { const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0); } catch { /* closed */ } }
 export const audioState = () => `${ctx?.state || 'off'}${navigator.audioSession ? ` · ${navigator.audioSession.type}` : ''}`;
-export function setMuted(m) { muted = m; session(); if (master) master.gain.setTargetAtTime(m ? 0 : VOL, ctx.currentTime, 0.02); }
+export function setMuted(m) { muted = m; session(); if (master) master.gain.setTargetAtTime(m ? 0 : VOL * vol, ctx.currentTime, 0.02); }
+let vol = 1;   // Settings' volume slider, 0-1: it only ever turns the master down from VOL
+export function setVolume(v) { vol = Math.max(0, Math.min(1, +v || 0)); if (master && !muted) master.gain.setTargetAtTime(VOL * vol, ctx.currentTime, 0.02); }
 export const isMuted = () => muted;
 
 const now = () => ctx.currentTime;

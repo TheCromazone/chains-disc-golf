@@ -1,6 +1,7 @@
 // Thin DOM helpers for the HUD and menus.
 import { DISCS, THROWS } from './physics.js';
 import { icon } from './icons.js';
+import * as U from './units.js';   // every printed distance goes through it (metres or feet, Settings)
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
 // a phone on its side: the aim pill's line rides the swipe hint's plate (ui.css), one legend over the throw chip. The swipe's arrow
@@ -105,10 +106,10 @@ export function releaseTag(power, wobble, pull) {
 export function badSwipe(throwType) { const p = $('pad'); p.classList.remove('bad'); void p.offsetWidth; p.classList.add('bad'); $('hintSub').textContent = `Wrong way — ${THROWS[throwType].hint}`; }   // the swipe's own words (main.js onGesture); the throw chip names the throw, and "Wrong direction — Backhand IO: …" ran past an upright pad
 export function setHud({ hole, par, len, dist, holed, playerName, throwNo, toPar, windText, windDeg, circle, elev }) {
   if (toPar !== undefined) $('toPar').textContent = toPar === 0 ? 'E' : toPar > 0 ? `+${toPar}` : `−${-toPar}`;
-  if (elev !== undefined) $('elevText').textContent = `${signed(elev)} m`;
+  if (elev !== undefined) $('elevText').textContent = U.rise(elev);
   if (hole !== undefined) $('holeLabel').textContent = `HOLE ${hole}`;
-  if (par !== undefined) $('holePar').textContent = `Par ${par} · ${Math.round(len)} m`;
-  if (dist !== undefined) { const label = holed ? 'In the basket' : `${dist.toFixed(dist < 20 ? 1 : 0)} m${circle ? ' · C1' : ''}`; if ($('dist').textContent !== label) { $('dist').textContent = label; $('dist').setAttribute('aria-label', holed ? label : `${label} to basket`); } const pin = `${Math.round(dist)} m`; if ($('pinDist').textContent !== pin) $('pinDist').textContent = pin; }
+  if (par !== undefined) $('holePar').textContent = `Par ${par} · ${U.dist(len)}`;
+  if (dist !== undefined) { const label = holed ? 'In the basket' : `${U.dist(dist, true)}${circle ? ' · C1' : ''}`; if ($('dist').textContent !== label) { $('dist').textContent = label; $('dist').setAttribute('aria-label', holed ? label : `${label} to basket`); } const pin = U.dist(dist); if ($('pinDist').textContent !== pin) $('pinDist').textContent = pin; }
   if (playerName !== undefined) $('playerName').textContent = playerName;
   if (throwNo !== undefined) $('throwLabel').textContent = throwNo;
   if (windText !== undefined) $('windText').textContent = windText;
@@ -122,7 +123,7 @@ export function setShotPlan(plan, suggested = null) {
   if (!plan) return;
   const { range, left, surface, danger, power } = plan;
   $('planLabel').textContent = `SUGGESTED · ${Math.round(power * 100)}% POWER`;
-  $('planRange').textContent = `${range.toFixed(range < 20 ? 1 : 0)} m · ${left.toFixed(left < 20 ? 1 : 0)} m ${danger ? 'after drop' : 'left'}`;
+  $('planRange').textContent = `${U.dist(range, true)} · ${U.dist(left, true)} ${danger ? 'after drop' : 'left'}`;
   $('planSurface').textContent = `${surface} · tree-free estimate`;
   $('shotPlan').classList.toggle('danger', danger);
   $('shotPlan').title = 'Estimated flight with current wind and terrain. Tree collisions can change the landing.';
@@ -150,13 +151,13 @@ export function placePin(x, y, alpha) {
 // suggestion card into it while it shows (ui.css #hud.land-tag). Written only when it changes.
 let landAt = '';
 export function placeLandTag(x, y, on, est = null) {
-  const key = on && est ? `${x.toFixed(1)} ${y.toFixed(1)} ${est.range.toFixed(1)} ${est.left.toFixed(1)} ${est.surface}` : '';
+  const key = on && est ? `${x.toFixed(1)} ${y.toFixed(1)} ${est.range.toFixed(1)} ${est.left.toFixed(1)} ${est.surface} ${U.getUnits()}` : '';
   if (key === landAt) return; landAt = key;
   const el = $('landTag'); el.style.opacity = key ? '1' : '0'; $('hud').classList.toggle('land-tag', !!key);
   if (!key) return;
   el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, 0)`;
-  $('landDist').textContent = `${est.range.toFixed(est.range < 20 ? 1 : 0)} m`;
-  $('landLeft').textContent = est.danger ? est.surface : est.surface === 'Chains' ? 'in the chains' : `${est.left.toFixed(est.left < 20 ? 1 : 0)} m left${est.surface === 'Rough' ? ' · rough' : ''}`;
+  $('landDist').textContent = U.dist(est.range, true);
+  $('landLeft').textContent = est.danger ? est.surface : est.surface === 'Chains' ? 'in the chains' : `${U.dist(est.left, true)} left${est.surface === 'Rough' ? ' · rough' : ''}`;
   el.classList.toggle('danger', !!est.danger);
 }
 const equipmentPickers = { throwRow: 'btnThrowPicker', discRow: 'btnDiscPicker' };
@@ -234,24 +235,35 @@ export function courseMapSVG(def, holes) {
   return s + '</svg>';
 }
 export const courseStats = holes => ({ par: holes.reduce((a, h) => a + h.par, 0), len: Math.round(holes.reduce((a, h) => a + h.len, 0)) });
-export function renderCourseCards(courses, layouts, selectedId, onPick, imgFor) {
+// A course card is its destination art, the numbers a player picks by (par, length, holes, what the course asks of a throw) and
+// the card's own header strip, hole by hole: number, par, length, a drop on the holes with water. bestFor(id): "Best −2", or ''.
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+export function renderCourseCards(courses, layouts, selectedId, onPick, imgFor, bestFor = null) {
   const list = $('courseList'); list.innerHTML = '';
   courses.forEach((c, i) => {
-    const st = courseStats(layouts[i]), b = document.createElement('button'); b.className = 'ccard' + (c.id === selectedId ? ' on' : '');
-    const img = imgFor?.(c.id);
+    const hs = layouts[i], st = courseStats(hs), b = document.createElement('button'); b.className = 'ccard course-card' + (c.id === selectedId ? ' on' : '');
+    const img = imgFor?.(c.id), wet = hs.filter(h => h.ponds.length).length, bends = Object.keys(c.dog || {}).length, best = bestFor?.(c.id);
+    const traits = [wet ? `Water on ${wet}` : 'No water', bends ? plural(bends, 'dogleg') : 'Straight holes', c.wind >= 1.8 ? 'Strong wind' : c.wind > 1 ? 'Some wind' : 'Light wind'];
     pressed(b, c.id === selectedId);
-    b.innerHTML = `<div class="cmap">${img ? `<img src="${img}" alt="">` : courseMapSVG(c, layouts[i])}</div><div class="cinfo"><span class="eyebrow">${c.tag}</span><b>${c.name}</b><span class="muted">Par ${st.par} · ${st.len} m · wind ×${c.wind}</span></div><span class="chev">${icon(c.id === selectedId ? 'check' : 'chevron')}</span>`;
+    b.innerHTML = `<div class="cmap">${img ? `<img src="${img}" alt="">` : courseMapSVG(c, hs)}</div><div class="cinfo"><span class="eyebrow">${c.tag}</span><b>${c.name}</b><span class="cc-nums"><span>Par <b>${st.par}</b></span><span><b>${U.num(st.len)}</b> ${U.getUnits()}</span><span><b>${hs.length}</b> holes</span>${best ? `<span class="cc-best">${escapeText(best)}</span>` : ''}</span><span class="muted">${traits.join(' · ')}</span>`
+      + `<span class="cc-strip" aria-hidden="true">${hs.map((h, j) => `<i${h.ponds.length ? ' class="wet"' : ''}><em>${j + 1}</em><b>${h.par}</b><small>${U.num(h.len)}</small></i>`).join('')}</span></div><span class="chev">${icon(c.id === selectedId ? 'check' : 'chevron')}</span>`;
     b.onclick = () => onPick(c.id); list.appendChild(b);
   });
 }
-// The clubhouse folds the round's options under one line that says the current picks, so nobody opens it just to check.
-const roundSum = () => { const on = id => $(id).querySelector('.on')?.textContent || ''; $('roundSum').textContent = `${on('holesSeg')} holes · ${on('diffSeg')} bots`; };
-$('roundOpts').addEventListener('click', roundSum);   // bubbles after the seg buttons' own handlers have moved .on
-export function setHub({ name, jersey, course, holes, img }) {
-  roundSum();
+// Tab strips (the round report, the career sheet): role=tab buttons with data-tab; arrow keys move, onPick(tab) draws the pane.
+export function tabs(id, onPick) {
+  const el = $(id), list = [...el.querySelectorAll('[data-tab]')];
+  const pick = (tab, tell = true) => { for (const b of list) { const on = b.dataset.tab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; } if (tell) onPick(tab); };
+  for (const b of list) { b.onclick = () => pick(b.dataset.tab);
+    b.onkeydown = e => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; e.preventDefault(); const i = list.indexOf(b), next = e.key === 'Home' ? list[0] : e.key === 'End' ? list.at(-1) : list[(i + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length]; next.click(); next.focus(); }; }
+  return pick;
+}
+export function setHub({ name, jersey, course, holes, img, career, settings }) {
   if (name !== undefined) $('hubName').textContent = name;
   if (jersey) $('hubSwatch').style.background = `linear-gradient(160deg, ${jersey}, ${jersey} 60%, rgba(0,0,0,0.35))`;
-  if (course) { const st = courseStats(holes); $('hubCourse').textContent = course.name; $('hubCourseSub').textContent = `Par ${st.par} · ${st.len} m · ${course.tag.toLowerCase()}`; $('hubMap').innerHTML = img ? `<img src="${img}" alt="">` : courseMapSVG(course, holes); }
+  if (course) { const st = courseStats(holes); $('hubCourse').textContent = course.name; $('hubCourseSub').textContent = `Par ${st.par} · ${U.dist(st.len)} · ${course.tag.toLowerCase()}`; $('hubMap').innerHTML = img ? `<img src="${img}" alt="">` : courseMapSVG(course, holes); }
+  if (career !== undefined) $('hubCareerSub').textContent = career;   // the two doors' own lines: what is behind each, said in its current state
+  if (settings !== undefined) $('hubSettingsSub').textContent = settings;
 }
 const AV_LABELS = { figure: 'Figure', skin: 'Skin tone', hair: 'Hair shape', hairColor: 'Hair colour', headwear: 'Headwear', headwearColor: 'Headwear colour', jersey: 'Shirt', jerseyStyle: 'Shirt style', accent: 'Trim', number: 'Number', shorts: 'Shorts', socks: 'Socks', shoes: 'Shoes', wristband: 'Wristband', build: 'Build', height: 'Height', shades: 'Shades', eyes: 'Eyes', eyeColor: 'Eye colour', brows: 'Brows', nose: 'Nose', mouth: 'Mouth', facialHair: 'Facial hair', glasses: 'Glasses', hand: 'Throwing hand' };
 const AV_GROUPS = { face: ['eyeColor', 'facialHair', 'glasses'], hair: ['hair', 'hairColor', 'headwear', 'headwearColor'], outfit: ['jersey', 'jerseyStyle', 'accent', 'number', 'shorts', 'socks', 'shoes', 'wristband'], body: ['figure', 'skin', 'build', 'height', 'hand'] };
@@ -330,5 +342,6 @@ export function renderScorecard({ players, holes, holeIdx, final, isHost, online
   $('btnScoreNext').innerHTML = `${final ? 'Play again' : 'Next hole'}${icon('arrow')}`;
   const hostOk = !online || isHost;
   $('btnScoreNext').classList.toggle('hidden', !hostOk); $('scoreWait').classList.toggle('hidden', hostOk);
+  $('scoreTabs').classList.add('hidden'); $('score').dataset.tab = 'card';   // the card alone until career.js's report() says this round has stat lines
   hide('hud'); show('score');   // the card replaces the live HUD instead of stacking on it
 }
