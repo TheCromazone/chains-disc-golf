@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { createResolutionController } from './resolution.js';
 import { buildCourse, makeRng, COURSES, courseById, courseLayout } from './course.js';
 import { DISCS, THROWS, discById, launch, step, DT, isDone, resultOf, simulate, speedFor, releasePos } from './physics.js';
 import { createCharacter, DEFAULT_AVATAR, AVATAR_OPTIONS, randomAvatar } from './player.js';
 import { SHADOW_ONLY } from './gltf-player.js';
 import { loadManifest, asset } from './assets.js';
-import { loadModels, modelStatus, fullBodies, hasFullBody } from './models.js';
+import { warmPlayerSkinning } from './player-skinning.js';
+import { loadModels, modelStatus, fullBodies, hasFullBody, model } from './models.js';
 import { createDiscMesh, setDiscPose } from './disc.js';
 import { clearFraction, pushOut } from './cam-collide.js';
 import { createPuffs } from './puffs.js';
@@ -57,16 +59,16 @@ const RUNUP = { dur: .8, pull: .15, v0: .45, min: 40, cam: { back: -.9, side: 3.
 // The reach-back, the hips opening ahead of the chest and the wrap read in profile; the flight is not lost: after the wrap it
 // cuts to the running chase.
 // Shader warm-up, bounded: compileAsync polls KHR_parallel_shader_compile, and on a busy GPU (several tabs, an old phone) a program
-// can report incomplete forever and the game sat on its loading screen. After 6 s, carry on: the first frames compile what is left.
+// can report incomplete forever and the game sat on its loading screen. After the warm-up budget, carry on: the first frames compile what is left.
 let warming = null;   // a warm-up in flight: nothing may dispose a material it is polling (compileAsync throws on one and never resolves)
 // compileAsync's own poll throws on a material disposed meanwhile (a player swapped to its full-detail body) and then never
 // resolves; this one polls the same programs and lets a disposed material go.
-const warmShaders = () => {
+const warmShaders = (budget = 1300) => {
   const w = new Promise(resolve => {
     let mats; try { mats = renderer.compile(scene, camera); } catch { resolve(); return; }
     const t0 = performance.now(), check = () => {
       for (const m of mats) { const pr = renderer.properties.get(m).currentProgram; if (!pr || pr.isReady()) mats.delete(m); }
-      if (!mats.size || performance.now() - t0 > 6000) resolve(); else setTimeout(check, 10);
+      if (!mats.size || performance.now() - t0 > budget) resolve(); else setTimeout(check, 10);
     };
     check();
   }).finally(() => { if (warming === w) warming = null; });
@@ -78,7 +80,7 @@ const assetsIdle = (() => { const m = THREE.DefaultLoadingManager, start = m.ite
   m.itemStart = url => { pending++; start(url); }; m.itemEnd = url => { end(url); if (--pending <= 0) { pending = 0; waiters.splice(0).forEach(r => r()); } };
   return (cap = 20000) => pending ? Promise.race([new Promise(r => waiters.push(r)), sleep(cap)]) : Promise.resolve(); })();
 { let shown = 0; THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => {   // a slow phone network sees the wait move
-  const el = document.querySelector('#loading:not(.hidden) .muted'), pct = Math.round(100 * loaded / total);
+  const el = document.querySelector('#loading:not(.hidden) .muted'), pct = Math.round(88 * loaded / total);
   if (el && total > 3 && pct > shown) { shown = pct; el.textContent = `Growing the course… ${pct}%`; } }; }
 const isMobile = matchMedia('(pointer: coarse)').matches || innerWidth < 700;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -106,11 +108,11 @@ renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.A
 // broadcast colour costs a few ALU ops a pixel and no render target; the vignette is a CSS layer (ui.css #vignette).
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) {
   vec3 c = sqrt( clamp( ACESFilmicToneMapping( color ), 0., 1. ) );   // a gamma-2 display space: sqrt and a square instead of two pows a pixel
-  c = clamp( c * vec3( 1.13, 1.08, 1. ) + vec3( 0., .003, .01 ), 0., 1. );   // brighter and warmer than Desktop's gain: no bloom or sun shafts lift it
+  c = clamp( c * vec3( 1.095, 1.08, 1.045 ) + vec3( 0., .003, .01 ), 0., 1. );   // brighter and warmer than Desktop's gain: no bloom or sun shafts lift it
   c = mix( c, c * c * ( 3. - 2. * c ), .28 );
   float l = dot( c, vec3( .2126, .7152, .0722 ) ), lead = clamp( ( c.g - max( c.r, c.b ) ) * 3., 0., 1. );
   c = mix( vec3( l ), c, 1.09 ); c.r += ( c.g - c.r ) * lead * .25;   // 1.04 left Mobile's foliage duller than Desktop's 1.12 grade
-  c *= mix( vec3( .94, .99, 1.06 ), vec3( 1.04, 1., .92 ), smoothstep( .06, .5, l ) );
+  c *= mix( vec3( .94, .99, 1.06 ), vec3( 1.035, 1., .965 ), smoothstep( .06, .5, l ) );
   c = mix( vec3( l ), c, mix( .9, 1., smoothstep( .04, .3, l ) ) ) + vec3( .018, .022, .03 ) * ( 1. - l ) * ( 1. - l ) * ( 1. - l );
   c = max( c, 0. ); return c * c; }`);
 // Alpha-to-coverage cut-outs (leaves, tufts, hair, impostors, banners) ramp over ~2 px centred on the cut, not three's one
@@ -124,11 +126,12 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 const taa = createTemporal();   // temporal.js: jittered, accumulated edges on held frames, both tiers
 const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.2, 1600);
-let post = null, postEnabled = true, resolutionScale = 1, frameAverage = 1/60, frameSamples = 0, lastResolutionChange = 0, slowTime = 0;
+const resolution = createResolutionController(isMobile);
+let post = null, resolutionScale = 1, frameAverage = 1/60;
 const forcedDpr = +new URLSearchParams(location.search).get('dpr') || 0;   // QA: a fixed pixel ratio (e.g. a supersampled ground truth for the aliasing metric)
 const lineMats = [];   // screen-space line materials that need the framebuffer size
 const resize = () => { if (!innerWidth || !innerHeight) return;   // a page opened in a background tab (or a hidden pane) reports 0x0: an aspect of 0/0 poisoned the camera with NaN for good
-  renderer.setPixelRatio(forcedDpr || Math.min(devicePixelRatio, 2, Math.sqrt((isMobile ? 2100000 : 4500000) / (innerWidth * innerHeight))) * resolutionScale); /* phones render at 2x (1.5x on a 3x screen read as soft stair-steps; the 2.1 M pixel cap keeps a 960 x 540 view at exactly 2x, 1.8 M gave 1.86x resampled up to the screen); the frame-budget scaler sheds pixels on slow ones */ renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 0.8 ? 74 : camera.aspect < 1.2 ? 66 : 58; camera.updateProjectionMatrix(); post?.resize(Math.round(innerWidth*renderer.getPixelRatio()),Math.round(innerHeight*renderer.getPixelRatio())); for (const m of lineMats) { m.resolution.set(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); m.uniforms.px.value = renderer.getPixelRatio(); } };   // widths in CSS px: a phone's 2x buffer had halved them
+  renderer.setPixelRatio(forcedDpr || Math.min(devicePixelRatio, 2, Math.sqrt((isMobile ? 2100000 : 4500000) / (innerWidth * innerHeight))) * resolutionScale); /* phones render at 2x (1.5x on a 3x screen read as soft stair-steps; the 2.1 M pixel cap keeps a 960 x 540 view at exactly 2x, 1.8 M gave 1.86x resampled up to the screen); the frame-budget scaler sheds pixels on slow ones */ renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 0.8 ? 74 : camera.aspect < 1.2 ? 66 : 58; camera.updateProjectionMatrix(); post?.resize(Math.round(innerWidth*renderer.getPixelRatio()),Math.round(innerHeight*renderer.getPixelRatio()), resolutionScale); for (const m of lineMats) { m.resolution.set(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); m.uniforms.px.value = renderer.getPixelRatio(); } };   // widths in CSS px: a phone's 2x buffer had halved them
 addEventListener('resize', resize); resize();
 
 let course, world, holes, effects = null;
@@ -260,7 +263,7 @@ function updateFootBlobs() {
   const onCourse = !['menu', 'locker', 'courses'].includes(cam.mode);
   for (const p of G.players) {
     let m = footBlobs.get(p); if (!m) { m = new THREE.Mesh(heroBlob.geometry, footBlobMat); m.scale.setScalar(.5); m.renderOrder = 1; scene.add(m); footBlobs.set(p, m); }
-    m.visible = onCourse && p.char.group.visible; if (!m.visible) continue;
+    m.visible = onCourse && p.char.group.visible; if (!m.visible || p.animationDt > 0) continue;
     const r = p.char.joints?.root ? p.char.joints.root.getWorldPosition(_vBlob) : p.char.group.position, n = world.normal(r.x, r.z);
     m.position.set(r.x, Math.max(world.height(r.x, r.z) + .03, teeMatTop(r.x, r.z) + .01), r.z); m.quaternion.setFromUnitVectors(UP, _v.set(n[0], n[1], n[2]));
   }
@@ -362,7 +365,7 @@ function loadCourse(id){wantedCourse=id;courseQueue=courseQueue.catch(()=>{}).th
 async function applyCourse(id) {
   const def = courseById(id); if (course && course.def.id === def.id && course.quality === G.settings.quality) return;
   const first = !course; if (!first) { UI.fade(true); await sleep(340); }
-  course?.dispose(); post?.dispose(); post = null; postEnabled = true; resolutionScale = 1; slowTime = 0; resize();
+  course?.dispose(); post?.dispose(); post = null; resolutionScale = 1; resolution.restart(); frameAverage = 1/60; resize();
   renderer.toneMapping = toneFor(G.settings.quality); document.body.classList.toggle('gfx-mobile', G.settings.quality === 'low');
   // Full: HDRI ambient, reflective water and a bloom + grade pass. Lite: same textures, no render targets.
   effects = G.settings.quality === 'high' ? await import('./effects.js') : null;
@@ -384,15 +387,52 @@ async function applyCourse(id) {
 
 // ---------- game flow ----------
 let startRun = 0;
+// Yield across paint before a cold skin solve. A hidden host still has to
+// start, even if requestAnimationFrame is suspended by the OS.
+function prepFrame() {
+  if (document.hidden) return Promise.resolve();
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, 100);
+    requestAnimationFrame(() => { clearTimeout(timer); setTimeout(resolve, 0); });
+  });
+}
 async function startGame(config) {
   const run = ++startRun;
+  const prep = $('roundPrep'), detail = prep.querySelector('b');
+  detail.textContent = 'Setting up the tee';
+  prep.hidden = false;
+  try {
+    return await prepareRound(config, run, detail);
+  } catch (error) {
+    if (run === startRun) {
+      console.error('Round setup failed', error);
+      toMenu();
+      UI.toast('Round could not start', 'Please try again', 3000);
+    }
+    return false;
+  } finally {
+    if (run === startRun) prep.hidden = true;
+  }
+}
+async function prepareRound(config, run, detail) {
   G.phase = 'loading'; G.inbox = []; G.flight = null; G.remoteShot = null; G.pending = null; G.tween = null; G.cur = -1; cam.mode = 'courses';
+  await prepFrame();
+  if (run !== startRun || G.phase !== 'loading') return false;
   clearPlayers(); await gfxSwitch.catch(() => {}); await loadCourse(config.courseId || wantedCourse || G.courseId);
   if (run !== startRun || G.phase !== 'loading') return false;   // left (or restarted) while the course loaded: no ghost round
   hero.group.visible = false;
   G.sessionId = config.sessionId || crypto.randomUUID(); G.shotSeq = 0; G.lastShotSeq = 0;
   G.seed = course.def.seed; G.holeCount = config.holeCount; G.holeIdx = 0; G.mode = config.mode; G.matchId = config.matchId || null; G.asyncThrows = []; G.order = safeOrder(config.order);
-  const players = G.players = config.players.map((p, i) => createPlayer({ ...p, color: p.color || p.avatar?.jersey || COLORS[i % COLORS.length] }, i));
+  const players = G.players = [];
+  for (const [i, p] of config.players.entries()) {
+    detail.textContent = `Players · ${i + 1} of ${config.players.length}`;
+    if (i > 0) await prepFrame();
+    if (run !== startRun || G.phase !== 'loading') return false;
+    players.push(createPlayer({ ...p, color: p.color || p.avatar?.jersey || COLORS[i % COLORS.length] }, i));
+  }
+  detail.textContent = `Hole ${(config.startHole || 0) + 1} · ${course.def.name}`;
+  await prepFrame();
+  if (run !== startRun || G.phase !== 'loading') return false;
   await warmShaders();
   if (run !== startRun || G.phase !== 'loading') { if (G.players === players) clearPlayers(); return false; }   // a newer start owns G.players now: leave its players alone
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -416,6 +456,7 @@ function startHole() {
   });
   UI.setHud({ hole: G.holeIdx + 1, par: h.par, len: h.len, dist: h.len, throwNo: 'Tee', playerName: '' });
   UI.setControlsEnabled(false); UI.waiting(null); preview.visible = false;
+  resolution.restart();
   G.phase = 'intro'; G.introT = reducedMotion ? introDur(h) : 0; G.aim.pitch = 0; cam.mode = 'intro'; G.overview = false;
   // Broadcast-style title over the flyover (the HUD is hidden while data-phase is 'intro'; set it now so the HUD never flashes).
   const title = $('holeTitle'); if (title) { title.firstElementChild.textContent = `Hole ${G.holeIdx + 1}`; title.querySelector('span').textContent = `Par ${h.par} · ${Math.round(h.len)} m`; }
@@ -594,13 +635,14 @@ function launchNow() {
     netSend({ t: 'throw', sessionId: G.sessionId, seq, turn: turnKey(G), pi, params, traj: sim.traj, events: sim.events, result: sim.result });
   }
   ensureDisc(p, params.discId); p.discMesh.visible = true; G.lastParams = params;
+  if (sim.traj.length) holdDisc(p.char, p.discMesh, sim.traj[0].slice(3, 6), 0, params.throwType);
   G.flight = { pi, params, traj: sim.traj, events: sim.events, result: sim.result, t: 0, ei: 0, spin: 0, spinRate: 4 + speedFor(params.throwType, params.power) * 3 };
   // the hand lets go a little ahead of (or behind) the physics' release point: the disc leaves the hand where it was drawn and
   // eases onto the flight path over its first .16 s, a few metres out, so neither the hit nor the ribbon jumps
   { const d = p.discMesh.position, q = sim.traj[0], off = q && [d.x - q[0], d.y - q[1], d.z - q[2]]; G.flight.from = off && Math.hypot(...off) < 1.2 ? off : null; }
   G.flight.lock = params.throwType === 'putt' && staysInFrame(sim.traj);   // a putt holds its aim frame into the chains, unless it leaves that frame
   trail.start(discById(params.discId)?.color || "#ffffff", G.flight.lock ? basketPos() : null);   // a putt in its locked frame: a faint wisp (flight-trail.js)
-  G.phase = 'flight'; cam.mode = 'flight'; sfx.whoosh(params.power);
+  G.phase = 'flight'; cam.mode = 'flight'; sfx.whoosh(params.power, params.throwType === 'putt');
   if (p.runUp) { cam.mode = 'aim'; G.flight.camAt = .3; }   // a watched run-up keeps its side-on camera through the wrap (Gemini: "the cut at release wipes it out"), then cuts to the chase (.3 flight s = .4 s at CHASE.rate)
   UI.setHud({ throwNo: `Throw ${p.strokes + 1}` });
 }
@@ -642,6 +684,7 @@ function onFlightEvent(e) {
   if (document.hidden) return;
   const f = G.flight, at = f?.pos, strength = f?.hv ? Math.min(2, Math.hypot(f.hv[0], f.hv[2]) * 60 / 12) : 1;
   if (at && ['land', 'skip', 'flop', 'roll', 'splash'].includes(e)) puffs.burst(at, e, strength, e === 'splash' ? 'water' : SURFACE_AT(at));
+  if (e === 'chains' || e === 'chainout') course.strike(world.basket);
   if (e === 'chains' || e === 'drop') { sfx[e === 'drop' ? 'drop' : 'chains'](G.flight?.params.power ?? .6); UI.toast('Chains!', 'Right in the heart!', 1600); if (G.players?.[f?.pi]?.lieDist > 8) sfx.voice('chains'); return; }   // a tap-in gets no shout
   if ((e === 'chainout' || e === 'band' || e === 'rim') && !G.flight?.result.holed && !G.flight?.missReaction) { if(G.flight)G.flight.missReaction=true;sfx.ohh(); sfx.voice('ohh'); }
   const m = { land: () => sfx.thud(strength, at ? SURFACE_AT(at) : 'grass'), skip: () => sfx.skip(), tree: () => { sfx.tree(); UI.toast('Tree!', '', 900); if (f && !f.treeCall) { f.treeCall = true; sfx.voice('tree'); } }, branch: () => { sfx.leaves(); UI.toast('Kicked by a branch', '', 900); }, chains: () => sfx.chains(), drop: () => sfx.drop(), chainout: () => { sfx.chainout(); UI.toast('Chain out!', 'too hard', 1200); }, band: () => { sfx.band(); UI.toast('Off the band', '', 900); }, pole: () => sfx.pole(), arch: () => { sfx.pole(); UI.toast('Off the arch', '', 900); }, rim:() => { sfx.band(); UI.toast('Off the rim', '', 900); }, splash: () => sfx.splash(), roll: () => sfx.roll(), flop: () => sfx.thud(0.5), ob: () => {} };   // out of bounds: the womp plays with the verdict (resolveThrow)
@@ -774,14 +817,14 @@ function onAim({ dx, dy, speed = 0, touch = false }) {
 }
 function onGesture(g) {
   const p = curP(); if (!p || p.isBot || !isMine(p)) return;
-  if (g.state === 'start') { if (G.phase !== 'aim') return; G.phase = 'windup'; G.gesture.t = null; G.gesture.rate = 0; p.char.setThrow(G.throwType); p.char.setPhase(0); UI.setHint(G.throwType, 'release to throw'); return; }
+  if (g.state === 'start') { if (G.phase !== 'aim') return; G.phase = 'windup'; G.gesture.lateral = 0; G.gesture.power = 0; G.gesture.t = null; G.gesture.rate = 0; p.char.setThrow(G.throwType); p.char.setPhase(0); UI.setHint(G.throwType, 'release to throw'); return; }
   if (G.phase !== 'windup') return;
   if (g.state === 'move') {
     if (!g.valid) { p.char.setPhase(0); UI.setPower(0); G.gesture.power = 0; G.gesture.t = null; G.gesture.rate = 0; UI.setHint(G.throwType, `Wrong way — ${THROWS[G.throwType].hint}`); return; }
     G.gesture.power = g.progress; G.gesture.lateral = g.lateral; G.previewDirty = true;
     const w = G.gesture, now = performance.now(), ph = g.progress * .5, dt = w.t == null ? 0 : (now - w.t) / 1000;   // the windup's speed under the finger (phase/s, ~50 ms smoothing): the release runs on from it
     if (dt > 0) w.rate += ((ph - w.ph) / dt - w.rate) * Math.min(1, dt / .05); if (w.t == null || dt > 0) { w.t = now; w.ph = ph; }
-    p.char.setPhase(ph); UI.setPower(g.progress);
+    UI.setPower(g.progress);
     const th = THROWS[G.throwType];
     UI.setHint(G.throwType, th.latMode === 'hyzer' ? (g.lateral > 0.08 ? 'hyzer' : g.lateral < -0.08 ? 'anhyzer' : 'flat') : (Math.abs(g.lateral) > 0.08 ? (g.lateral > 0 ? 'aim right' : 'aim left') : 'straight'));
     return;
@@ -990,7 +1033,11 @@ function aimFrameBase(lie, d, putt, pos, look) {
   const pitch = (putt ? P.lo ? 0 : Math.max(-4, Math.min(14, Math.min(band - Math.atan2(bh - up, bd), eye - Math.atan2(eh - up, rho)) / DEG)) : P.pitch) - G.aim.pitch;   // drag up = look up
   let yaw = putt ? Math.atan2(side, bd) + Math.sign(fs) * Math.atan((P.x || 0) * vt * camera.aspect) : Math.sign(fs) * P.yaw * DEG;
   if (!putt) {   // a drive's lens turns as far as it must to keep the athlete whole (QA, a portrait phone in the woods: a wide-shoulder spot round a trunk left him cut in half at the edge of the ~15° half-width)
-    const th = Math.atan2(side, back), lim = Math.atan(vt * camera.aspect) - Math.atan(.3 / Math.max(1, rho)) - .5 * DEG;   // the rig's own spots never reach it, so a run-up's dolly ends where it always did
+    // Reserve the outside arm's reach on a narrow forehand. Keep the lens
+    // fixed through the windup, including the part pulled behind the shoulder.
+    const reach = portrait && G.throwType.startsWith('forehand') ? .97 : .3;
+    const th = Math.atan2(side, back);
+    const lim = Math.max(0, Math.atan(vt * camera.aspect) - Math.atan(reach / Math.max(1, rho)) - .5 * DEG);
     yaw = Math.max(th - lim, Math.min(th + lim, yaw));
     // the swipe hint stands ~140 px off the bottom whatever the phone: on a short one (360 x 640) it reached his shins, so the
     // lens slides up until his feet (.84 down) clear it again, as the putt's lens slides; not mid-flyover, which lands here
@@ -1376,17 +1423,20 @@ function updateCamera(dt) {
 }
 
 // ---------- main loop ----------
-const clock = new THREE.Clock(); let time = 0; const nearFocus = new THREE.Vector3();
+let frameStamp = null, time = 0; const nearFocus = new THREE.Vector3();
 const _gazeTarget = new THREE.Vector3();
 // Open the game with ?fps=1 on a phone to read the real frame rate; the only way to certify the mobile targets.
 const fpsTag = new URLSearchParams(location.search).has('fps') ? document.body.appendChild(Object.assign(document.createElement('div'), { style: 'position:fixed;left:8px;bottom:8px;z-index:99;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;font:600 12px/1.4 system-ui;pointer-events:none' })) : null;
 let fpsNext = 0;
-function loop(background = false) {
+function loop(timestamp = performance.now()) {
   // rAF passes a timestamp; only the explicit boolean true denotes a background tick.
-  background = background === true;
+  const background = timestamp === true;
   if (!background) requestAnimationFrame(loop);
   if (document.hidden && !background) return;
-  const rawDt = clock.getDelta();
+  // Presentation timestamps stay evenly spaced when JS work before our callback varies.
+  const now = background ? performance.now() : timestamp;
+  const rawDt = frameStamp === null ? 0 : Math.max(0, now - frameStamp) / 1000;
+  frameStamp = now;
   // A hidden host's timer fires about once a second: replay all of it in 50 ms steps, or its flights ran at a quarter speed and guests outran it.
   if (background) { for (let left = Math.min(rawDt, 3); left > 1e-4; left -= .05) frame(Math.min(.05, left), rawDt, true); return; }
   frame(Math.min(G.maxDt || .05, rawDt), rawDt, false);
@@ -1396,16 +1446,13 @@ function frame(dt, rawDt, background) {
   time += dt; input.update(dt);
   // Ignore background/paused frames; resolution changes never alter simulation time.
   if(fpsTag&&performance.now()>fpsNext){fpsNext=performance.now()+500;fpsTag.textContent=`${Math.round(1/frameAverage)} fps · ${G.settings.quality==='low'?'Mobile':'Desktop'} · ${Math.round(renderer.getPixelRatio()*100)/100}x · ${innerWidth}×${innerHeight} · sound ${audioState()}${isMuted() ? ' (muted)' : ''}`;}
-  // Hitches over 100 ms (shader compiles, a hole loading) are not load: averaged in, each one stepped the resolution down, and the old
-  // recovery line (13.7 ms) sat under a 60 Hz display's 16.7 ms floor, so phones only ever lost pixels until the round looked 8-bit.
-  if(!document.hidden && rawDt>.004 && rawDt<.1){frameAverage=frameAverage*.96+rawDt*.04;frameSamples++;
-    if(frameSamples>90 && time-lastResolutionChange>2 && !forcedDpr){const old=resolutionScale;
-      if(frameAverage>(isMobile?1/30:1/50))resolutionScale=Math.max(.6,resolutionScale-.08);   // phones hold 30 fps, desktops 50
-      else if(frameAverage<(isMobile?1/40:1/57))resolutionScale=Math.min(1,resolutionScale+.04);
-      if(old!==resolutionScale){resize();lastResolutionChange=time;}
-    }
-    slowTime = frameAverage > 1/48 && resolutionScale <= .62 ? slowTime + dt : Math.max(0, slowTime - dt);
-    if (slowTime > 6 && post && postEnabled) { postEnabled = false; slowTime = 0; UI.toast('Graphics adjusted', 'Keeping your round smooth', 1600); }
+  // Require sustained pressure. Ignore shader hitches and defer buffer reallocations
+  // until the stroke and chase have finished. Recovery needs several seconds of headroom.
+  if (!background && rawDt > .004 && rawDt < .1 && !document.hidden) {
+    frameAverage += (rawDt - frameAverage) * (1 - Math.exp(-rawDt / .55));
+    const canResize = !forcedDpr && !G.flight && !G.pending && G.phase !== 'windup' && G.phase !== 'loading';
+    const next = resolution.sample(rawDt, frameAverage, resolutionScale, canResize);
+    if (next !== resolutionScale) { resolutionScale = next; resize(); }
   }
   if (!course) return;
   // the coach waits for the turn's toast: in pass & play its card covered most of "Ben's throw"
@@ -1414,21 +1461,44 @@ function frame(dt, rawDt, background) {
   if (G.inbox.length && (G.phase === 'aim' || G.phase === 'awaitThrow') && G.mode === 'online') applyRemoteThrow(G.inbox.shift());
   if (G.nextRequested && G.phase === 'holeEnd') { G.nextRequested = null; advanceHole(); }
   if (G.tween) { const tw = G.tween; tw.t += dt; const u = Math.min(1, tw.t / tw.dur); tw.fn(tw.raw ? u : u * u * (3 - 2 * u)); if (u >= 1) { G.tween = null; tw.done?.(); } }
+  // Bot and remote windups already have a time-based run-up tween.
+  if (G.phase === 'windup' && !G.tween && !curP().isBot) {
+    const c = curP().char, phase = c.getPhase() ?? 0;
+    c.setPhase(THREE.MathUtils.lerp(phase, G.gesture.power * .5, 1 - Math.exp(-dt / .035)));
+  }
+  let flightDt = dt, released = null;
   if (G.pending && (G.phase === 'release' || G.phase === 'flight' || G.phase === 'result')) {
     G.releaseT += dt; const p = G.players[G.pending.pi];
     const P = G.pending, leadIn = P.leadIn || 0, T = leadIn + HIT_T;
-    const ph = leadIn && G.releaseT < T ? P.startPhase + (.62 - P.startPhase) * hermite(G.releaseT / T, P.v0, P.v1) : releasePhase(G.releaseT - leadIn); p.char.setPhase(ph);   // the swipe's end runs on into the hit at its speed (doThrow)
-    if (!G.pending.fired && ph >= 0.62) { G.pending.fired = true; launchNow(); }
+    const ph = leadIn && G.releaseT < T ? P.startPhase + (.62 - P.startPhase) * hermite(G.releaseT / T, P.v0, P.v1) : releasePhase(G.releaseT - leadIn);   // the swipe's end runs on into the hit at its speed (doThrow)
+    if (!P.fired && G.releaseT >= T) {
+      // Sample the actual release key even when a frame straddles contact.
+      flightDt = Math.min(dt, G.releaseT - T);
+      p.char.setPhase(.62);
+      p.char.update((p.animationDt || 0) + dt - flightDt);
+      p.animationDt = 0;
+      released = p;
+      P.fired = true;
+      launchNow();
+    }
+    p.char.setPhase(ph);
     if (ph >= 1) { G.pending = null; const session = G.sessionId; setTimeout(() => { if (G.sessionId === session && G.players.includes(p) && (p !== curP() || G.phase === 'flight')) { p.char.keepTravel?.(); p.char.setPhase(null); } }, G.lastParams?.throwType === 'putt' ? 0 : 350); }   // the athlete stays where the follow-through carried him; a putt's finish starts sinking at once (gltf-player PUTT_RELAX), as DGM's arm drops while the disc is still in the air
   }
-  if (G.flight) updateFlight(dt);
+  if (G.flight) updateFlight(flightDt);
   if (background || contextLost) return; // Keep host authority alive without drawing an unavailable canvas.
-  // Nearby spectators retain smooth motion; offscreen and distant players update at 15 Hz.
-  for (const p of G.players) { p.animationDt = (p.animationDt || 0) + dt; if (p === curP() || (p.char.group.position.distanceToSquared(camera.position) < 25 * 25) || p.animationDt >= 1/15) {
+  // Preserve the live athlete's cadence. Stagger the gallery's skin and foot solves.
+  for (let i = 0; i < G.players.length; ++i) {
+    const p = G.players[i];
+    p.animationDt = (p.animationDt || 0) + (released === p ? flightDt : dt);
+    const near = p.char.group.position.distanceToSquared(camera.position) < 25 * 25;
+    const rate = near ? (isMobile ? 30 : 60) : 15;
+    const slot = Math.floor(time * rate + (i % 4) / 4);
+    if (p !== curP() && p.char.getPhase() == null && p.animationSlot === slot) continue;
+    p.animationSlot = slot;
     const b = world.basket, at = G.flight?.pos;
     if (b) p.char.lookAt?.(_gazeTarget.set(at ? at[0] : b.x, at ? at[1] : b.y + 1.35, at ? at[2] : b.z));
     p.char.update(p.animationDt); p.animationDt = 0;
-  } }
+  }
   updateFootBlobs();
   if (hero?.group.visible) { hero.update(dt); if (heroDisc) { heroDisc.visible = true; hero.group.getWorldDirection(_v2); holdDisc(hero, heroDisc, [_v2.x * .25, 1, _v2.z * .25], time * .3); } } else if (heroDisc) heroDisc.visible = false;
   const p = curP();
@@ -1436,8 +1506,9 @@ function frame(dt, rawDt, background) {
     const d = aimDir(); p.char.faceDir(d[0], d[1]);
     // disc in hand, oriented like the release
     const lat = G.phase === 'windup' ? G.gesture.lateral : 0;
-    const s0 = launch(gestureParams(0.5, lat), world.basket);
-    holdDisc(p.char, p.discMesh, s0.n, time * 0.4, G.throwType);
+    const shot = gestureParams(.5, lat);
+    if (G.phase === 'release') Object.assign(shot, G.pending.sim?.params || G.pending.o);
+    holdDisc(p.char, p.discMesh, launch(shot, world.basket).n, 0, G.throwType);
     updatePreview();
   }
   updateCamera(dt);
@@ -1448,7 +1519,10 @@ function frame(dt, rawDt, background) {
   // sharpness window and flecks slid across the turf ("the shadows move really fast"), and the far map alone holds still.
   const focus = G.flight?.pos ? _v2.set(G.flight.pos[0], G.flight.pos[1], G.flight.pos[2]) : G.phase === 'result' && cam.hold ? cam.look : p ? p.char.group.position : cam.look;
   if (!G.flight && G.phase !== 'result') nearFocus.copy(focus);
-  course.update(dt, time, focus, camera.position, nearFocus, camera);
+  course.update(dt, time, focus, camera.position, nearFocus, camera,
+    G.phase === 'windup' || !!G.pending || !!G.tween,
+    G.flight?.pos || (G.phase === 'result' && cam.hold) ? 0 :
+      p && (G.phase === 'aim' || G.phase === 'windup') ? .96 : null);
   puffs.update(dt, camera, renderer); celebration.update(dt); windFx?.update(time, dt, world.wind, focus, camera, !G.flight && cam.mode === 'aim' && G.throwType === 'putt');   // held only over a putt: there the level lens puts a ribbon straight across the basket at flag height
   if (G.throwType !== 'putt') aimLine.advance(dt);   // a putt's line holds still (its direction is the basket)
   contactShadow.visible=!!G.flight?.pos;
@@ -1462,7 +1536,7 @@ function frame(dt, rawDt, background) {
 // Phones only: on Desktop the resolve's Gaussian softened a 4x-MSAA + FXAA frame that was already clean (blind build-vs-build
 // check, r2: desktop crispness and look 0/4 against round 1, "softened all over like a blurry upscale"; phones won 3/4).
 // A putt eases from the resolve into the live frame instead (temporal.js FADE): its locked lens snapped from soft to raw at the swipe.
-function draw() { const still = taa.begin(renderer, camera, !post && !/^(windup|release|flight)$/.test(G.phase), G.throwType === 'putt'); if (post && postEnabled) post.render(still); else { renderer.render(scene, camera); if (still) taa.canvas(renderer); } taa.end(camera); }
+function draw() { const still = taa.begin(renderer, camera, !post && !/^(windup|release|flight)$/.test(G.phase), G.throwType === 'putt'); if (post) post.render(still); else { renderer.render(scene, camera); if (still) taa.canvas(renderer); } taa.end(camera); }
 
 // ---------- HUD / menu wiring ----------
 function pickThrow(id) { if (G.phase !== 'aim') return; G.throwType = id; UI.selectThrow(id); if (id === 'putt') { G.discId = 'putter'; UI.selectDisc('putter'); ensureDisc(curP(), 'putter'); curP().discMesh.visible = true; } G.previewDirty = true; G.previewPower = null; sfx.click(); }
@@ -1893,7 +1967,7 @@ let contextLost = false;
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); contextLost = true; input.cancel(); document.body.classList.add('gfx-lost'); });   // ui.css shows 'Restoring graphics…' over any screen
 canvas.addEventListener('webglcontextrestored', () => { contextLost = false; resize(); G.previewDirty = true; document.body.classList.remove('gfx-lost'); });
 let hiddenAt = 0;
-document.addEventListener('visibilitychange', () => { clock.getDelta(); if (document.hidden) { hiddenAt = Date.now(); return; } resize(); if (G.mode === 'online' && !G.net?.isHost && Date.now() - hiddenAt > 8000) G.net?.toHost({ t: 'sync-request' }); });   // a glance away no longer rebuilds the whole round
+document.addEventListener('visibilitychange', () => { frameStamp = performance.now(); resolution.restart(); if (document.hidden) { hiddenAt = Date.now(); return; } resize(); if (G.mode === 'online' && !G.net?.isHost && Date.now() - hiddenAt > 8000) G.net?.toHost({ t: 'sync-request' }); });   // a glance away no longer rebuilds the whole round
 setInterval(() => { if (document.hidden && G.mode === 'online' && G.net?.isHost) loop(true); }, 100);
 window.chainsStarted = true;   // every module evaluated: index.html's watch for a module that threw while loading stands down
 setTimeout(async () => {
@@ -1902,10 +1976,18 @@ setTimeout(async () => {
   await loadModels(renderer, G.settings.quality);
   await loadCourse(G.courseId);
   makeHero(); updateHub(); updateCamera(10); cam.pos.copy(cam.tPos); cam.look.copy(cam.tLook);
-  await Promise.all([warmShaders(), assetsIdle()]);
+  const status = document.querySelector('#loading .muted');
+  if (status) status.textContent = 'Lighting the course…';
+  // Use the shader wait and spare menu time to prepare the other body.
+  // Never hold the first menu frame or an in-progress round for this.
+  fullBodies.then(() => warmPlayerSkinning(
+    ['golfer', 'golfer_f', 'golfer_lod', 'golfer_f_lod'].map(model),
+    () => G.phase === 'menu',
+  ));
+  await Promise.all([warmShaders(1800), assetsIdle(4000)]);
   UI.hide('loading'); try { sessionStorage.removeItem('chains.bootRetry'); } catch { /* private mode */ }   // booted: the next failure gets its own automatic reload (index.html)
   loop(); upgradeBodies();   // after the warm-up: rebuilding the hero while compileAsync polls its materials threw and stalled boot 6 s
-  window.__chains = { G, renderer, scene, camera, course, world, holes, cam, AIM, input, coach, get hero() { return hero; }, get post() { return post; }, puffs, get windFx() { return windFx; }, renderFrame: draw, taa, performance: () => ({ frameMs: frameAverage * 1000, resolutionScale, postEnabled, ratio: renderer.getPixelRatio() }), startGame, nextTurn, doThrow, runSim, RUNUP, resolveThrow, flightPlan, setupTurn, loadCourse, makeHero, THREE, aimSpot, AIM_SPOTS, aimSpotFor };
+  window.__chains = { G, renderer, scene, camera, course, world, holes, cam, AIM, input, coach, get hero() { return hero; }, get post() { return post; }, puffs, get windFx() { return windFx; }, renderFrame: draw, taa, performance: () => ({ frameMs: frameAverage * 1000, resolutionScale, postEnabled: !!post, ratio: renderer.getPixelRatio() }), startGame, nextTurn, doThrow, runSim, RUNUP, resolveThrow, flightPlan, setupTurn, loadCourse, makeHero, THREE, aimSpot, AIM_SPOTS, aimSpotFor };
   const params = new URLSearchParams(location.search || location.hash.replace(/^#/, '?')), invite = (params.get('room') || '').toUpperCase(); if (/^[A-Z2-9]{4}$/.test(invite)) { const back = inRoom() === invite; openLive(invite); if (back) { $('onlineTitle').textContent = `Back to room ${invite}`; UI.hide('inviteNote'); $('btnJoin').click(); } }   // a reload mid-room: straight back in, not "type your name, then tap Join"
   else { matches.boot(); if (params.get('friends') === '1' && !matches.isOpen()) matches.open(); }   // ?friends=1: a host's "play online" lands on Friends
   if (['host', 'name', 'home', 'friends'].some(k => params.has(k))) { const u = new URL(location.href); for (const k of ['host', 'name', 'home', 'friends']) u.searchParams.delete(k); history.replaceState(null, '', u.pathname + u.search + u.hash); }   // kept for the tab in sessionStorage

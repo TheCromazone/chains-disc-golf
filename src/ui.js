@@ -66,8 +66,17 @@ export function obChoice(onRethrow, onDrop = null) {
 
 export function setPower(p) { const value = Math.max(0, Math.min(1, p)).toFixed(3); if ($('power').style.getPropertyValue('--p') !== value) $('power').style.setProperty('--p', value); const label = p > 0 ? `${Math.round(p * 100)}%` : 'POWER'; if ($('powerLabel').textContent !== label) $('powerLabel').textContent = label; }
 export function gestureTrace(trace) {
-  const svg = $('gestureTrace'); svg.classList.toggle('active', !!trace); if (!trace) return;
+  const svg = $('gestureTrace');
+  document.body.classList.toggle('stroking', !!trace);
+  svg.classList.toggle('active', !!trace); if (!trace) return;
   svg.classList.toggle('invalid', !trace.valid);
+  if (trace.axis) {
+    const rail = svg.querySelector('.trace-scale'), [x, y] = trace.points[0], w = trace.length;
+    const deg = Math.atan2(trace.axis[1], trace.axis[0]) * 180 / Math.PI;
+    rail.setAttribute('transform', `translate(${x} ${y}) rotate(${deg})`);
+    rail.querySelector('line').setAttribute('x2', w);
+    rail.querySelector('path').setAttribute('d', `M${w*.25} -4v8 M${w*.5} -7v14 M${w*.75} -4v8 M${w-6} -9l7 9 -7 9`);
+  }
   const points = trace.points.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
   for (const l of svg.querySelectorAll('polyline')) l.setAttribute('points', points);
   for (const [cls, p] of [['trace-start', trace.points[0]], ['trace-end', trace.points.at(-1)]]) { const c = svg.querySelector('.' + cls); c.setAttribute('cx', p[0]); c.setAttribute('cy', p[1]); }
@@ -207,7 +216,7 @@ export function buildDiscChips(onPick) {
 }
 export function selectThrow(id) { for (const b of $('throwRow').children) pressed(b, b.dataset.id === id); setHint(id); $('currentThrow').textContent = THROWS[id].name; $('currentThrowIcon').innerHTML = icon(id); $('btnThrowPicker').setAttribute('aria-label', `Choose throw, current: ${THROWS[id].name}`); }
 export function selectDisc(id) { for (const b of $('discRow').children) pressed(b, b.dataset.id === id); const d = DISCS.find(d => d.id === id); const name = id === 'mid' ? 'Midrange' : id[0].toUpperCase() + id.slice(1); $('currentDisc').textContent = name; $('currentDiscDot').style.background = d?.color || '#fff'; $('btnDiscPicker').setAttribute('aria-label', `Choose disc, current: ${name}`); }
-export function setControlsEnabled(on) { if (!on) closeEquipment(); $('hud').classList.toggle('spectating', !on); $('controls').style.opacity = on ? 1 : 0; $('controls').style.pointerEvents = on ? 'auto' : 'none'; for (const b of $('controls').querySelectorAll('button')) b.disabled = !on; $('pad').classList.toggle('idle', !on); }
+export function setControlsEnabled(on) { if (!on) closeEquipment(); $('hud').classList.toggle('spectating', !on); $('controls').style.opacity = on ? 1 : 0; for (const b of $('controls').querySelectorAll('button')) b.disabled = !on; $('pad').classList.toggle('idle', !on); }
 export function setSoundMuted(muted) { for (const b of document.querySelectorAll('.sound-toggle')) { b.classList.toggle('muted-sound', muted); b.setAttribute('aria-pressed', String(muted)); b.title = muted ? 'Unmute sound' : 'Mute sound'; b.setAttribute('aria-label', b.title); } }
 export function waiting(text) { if (text) { $('waiting').textContent = text; show('waiting'); } else hide('waiting'); }
 export function setSeg(id, v) { for (const b of $(id).children) pressed(b, b.dataset.v === String(v)); }

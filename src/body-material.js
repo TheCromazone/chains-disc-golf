@@ -196,16 +196,27 @@ export function bodyMaterial(spec, avatar, lod, prefix = 'body_') {
         }
         // g19 athlete, both critics: "a rigid, boxy torso too wide for its small head and thick neck", "fit the shirt closer to
         // the torso". The scan's shirt falls straight from the armpits to the hem: the torso (never the arms) narrows toward the
-        // spine, most over the waist and hips (x 9 %, z 6 %), easing out by the armpits (the shoulders carry the arms) and over
+        // spine, most over the waist and hips (x 5.5 %, z 4.5 %), easing out by the armpits (the shoulders carry the arms) and over
         // the thighs. The neck slims 15 % between the collar and the jaw (its axis at z .017, the collar's); the jaw, ~11 cm
         // off that axis, keeps its line. gltf-player.js grows the head with its bone (HEAD, at the neck's base: the neck's length and girth with it, which this undoes).
         // uFit: hem height, chest height, neck slimming, 0 (off: her scan)
         if (uFit.z > 0.) {
           float y = transformed.y, tw = 1. - smoothstep(.12, .45, vArmW);
           float wk = smoothstep(uFit.x - .14, uFit.x + .02, y) * (1. - smoothstep(uFit.x + .16, uFit.y + .02, y)) * tw;
-          transformed.xz = vec2(0., .01) + (transformed.xz - vec2(0., .01)) * (1. - vec2(.15, .12) * wk);
+          transformed.xz = vec2(0., .01) + (transformed.xz - vec2(0., .01)) * (1. - vec2(.055, .045) * wk);
           vec2 nd = transformed.xz - vec2(0., .017); float nk = smoothstep(uFit.y + .14, uFit.y + .19, y) * (1. - smoothstep(uFit.y + .27, uFit.y + .31, y)) * (1. - smoothstep(.075, .1, length(nd))) * tw;
           transformed.xz = vec2(0., .017) + nd * (1. - uFit.z * nk);
+        }
+        // Linear blends contract as hips and shoulders counter-rotate. Restore
+        // the lost shirt radius in bind space, independently of athlete size.
+        float torso = smoothstep(uFit.x - .055, uFit.x + .04, transformed.y)
+          * (1. - smoothstep(uFit.y - .09, uFit.y + .035, transformed.y))
+          * (1. - smoothstep(.03, .34, vArmW));
+        if (torso > 0.) {
+          vec2 radial = transformed.xz - vec2(0., .012);
+          vec3 spun = mat3(skinMatrix) * vec3(radial.x, 0., radial.y);
+          float restore = clamp(length(radial) / max(length(spun), .02) - 1., 0., .95);
+          transformed.xz += radial * (restore * torso * .94);
         }
       #endif
       #include <skinning_vertex>` + (pat === 'vPatPos' ? `

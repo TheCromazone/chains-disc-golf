@@ -618,6 +618,26 @@ export function createGLTFCharacter(avatar) {
   // first puts the clip's own value back on any bone the mixer left alone (it still holds exactly what was shown).
   const rigBones = skin.skeleton.bones, clipQ = rigBones.map(b => b.quaternion.clone()), clipP = rigBones.map(b => b.position.clone());
   const shownQ = rigBones.map(() => new THREE.Quaternion(NaN, 0, 0, 0)), shownP = rigBones.map(() => new THREE.Vector3(NaN, 0, 0));
+  const travel = {};
+  // Load the upper body over the plant. The authored clip's hand position
+  // at contact stays exact. The free arm checks the turn, then the back leg follows.
+  function finishThrow(t) {
+    const flick = throwType.startsWith('forehand');
+    if (!flick && !throwType.startsWith('backhand')) return;
+    const side = lefty ? -1 : 1, turn = flick ? side : -side;
+    const load = smooth(.08, .39, t) * (1 - smooth(.41, .62, t));
+    const wrap = smooth(.62, .8, t) * (1 - .65 * smooth(.83, 1, t));
+    const trail = smooth(.67, .86, t) * (1 - .8 * smooth(.89, 1, t));
+    joints.spine.rotateY(turn * (.12 * load - .16 * wrap));
+    joints.spine.rotateZ(turn * (.07 * load + .09 * wrap));
+    joints.spine.rotateX(-.095 * wrap);
+    joints.head.rotateY(-turn * (.09 * load - .12 * wrap));
+    joints[lefty ? 'shR' : 'shL'].rotateX(.18 * load - .23 * wrap);
+    forearm.rotateY(turn * (flick ? .15 : .075) * load);
+    const rear = (flick !== lefty) ? 'R' : 'L';
+    joints['kn' + rear].rotateX(-.23 * trail);
+    joints['hip' + rear].rotateZ(turn * .105 * trail);
+  }
   function unstale() { rigBones.forEach((b, i) => {
     if (b.quaternion.equals(shownQ[i])) b.quaternion.copy(clipQ[i]); else clipQ[i].copy(b.quaternion);
     if (b.position.equals(shownP[i])) b.position.copy(clipP[i]); else clipP[i].copy(b.position);
@@ -808,11 +828,12 @@ export function createGLTFCharacter(avatar) {
         restHands[side].visible = !throwingHand || !held;
       }
       overlay();
+      if (phase !== null) finishThrow(phase);
       if (phase !== null || aiming || snapN > 0) replant = STEP;   // a new throw, the aim stance or a jump to a new spot take over
       if (replant < STEP) LEGS.forEach((n, i) => clip[i].copy(joints[n].quaternion));   // the idle's own legs: where the step ends
       // the pelvis's travel through the throw (rootX/rootZ of the keys), faded in as the clip takes over from the aim stance
       let tx = 0, tz = 0;
-      if (phase !== null && !kept) { const t = poseAt(keysFor(throwType.replace(/_left$/, '')), phase), w = 1 - coilW(); tx = (lefty ? -t.rootX : t.rootX) * w; tz = t.rootZ * w; }
+      if (phase !== null && !kept) { const t = poseAt(keysFor(throwType.replace(/_left$/, '')), phase, travel), w = 1 - coilW(); tx = (lefty ? -t.rootX : t.rootX) * w; tz = t.rootZ * w; }
       joints.root.position.x = rootRestX + tx; joints.root.position.z = rootRestZ + tz;
       motion.update(dt, phase !== null ? `throw:${throwType}` : mood?.name || (aiming ? `ready:${aimType}` : heroW > .5 ? 'hero' : name || 'idle'), phase, replant < STEP ? step : null);
       placeSocket(); remember();
