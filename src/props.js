@@ -754,7 +754,25 @@ export function dressCourse({ holes, height, trees, bushes = [], corridor, def, 
   // Galvanised steel is a matte zinc skin: mostly diffuse so a back-lit basket stays silver-white under the dim ambient,
   // with enough metal and a tight enough lobe that chains still glint. The UTV's cage (and on Lite its paint) share it.
   const steel = new THREE.Mesh(mergeGeometries(K.lists.steel), toonMaterial({ vertexColors: true, metalness: .35, roughness: .38 }));
-  steel.material.onBeforeCompile = s => { GRIME_V(s); GRIME_F(s, !full); s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', CHAIN_GLSL + '\n#include <lights_physical_fragment>'); };
+  // Recoil only on the struck basket's hanging links. One uniform for the merged mesh.
+  const hit = { value: new THREE.Vector4(0, 0, 0, 2) };
+  const strike = b => hit.value.set(b.x, b.y, b.z, 0);
+  steel.material.onBeforeCompile = s => {
+    GRIME_V(s); GRIME_F(s, !full);
+    s.uniforms.chainHit = hit;
+    s.vertexShader = 'uniform vec4 chainHit;\n' + s.vertexShader.replace('vWp=position;', `
+      vWp=position;
+      if (lift > 150. && chainHit.w < 1.5) {
+        vec3 p = position - chainHit.xyz;
+        if (dot(p.xz,p.xz) < .16) {
+          float t = chainHit.w, strand = floor(lift / 10.);
+          float bow = sin(3.14159 * clamp((p.y - .83) / .56, 0., 1.));
+          float recoil = sin(t * (24. + 8. * fract(strand * .618))) * exp(-3.8*t);
+          transformed.xz -= p.xz * (.56 * bow * recoil);
+          vWp = transformed;
+        }
+      }`);
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_fragment>', CHAIN_GLSL + '\n#include <lights_physical_fragment>'); };
   steel.material.customProgramCacheKey = () => 'chains-props-steel' + full;
   // w10 putt verdicts (5/6: 'a dark featureless oval ~1.4 m right of the basket, detached from the pole'): under the 24°
   // key the solid pressed dish threw one dark ellipse. In the shadow pass alone the dish (picked out by its tint) is a
@@ -779,7 +797,25 @@ export function dressCourse({ holes, height, trees, bushes = [], corridor, def, 
   const arch = new THREE.Mesh(mergeGeometries(K.lists.arch), toonMaterial({ map, vertexColors: true, roughness: .62 }));
   // A season outdoors: the dye bleaches and greys, more toward the beam that takes the most sun, and rain running off
   // the beam leaves faint vertical streaks down the legs.
-  arch.material.onBeforeCompile = s => { GRIME_V(s); GRIME_F(s, !full); s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `{ float l=dot(diffuseColor.rgb,vec3(.3,.59,.11)),up=smoothstep(1.,7.,vLift);
+  // The chase lens can pass through the beam or sit directly behind an upright.
+  // Fade the whole gate by distance to its footprint. Keep shadows and collision.
+  const coverage = { value: 1 };
+  const dx = feet[1][0] - feet[0][0], dz = feet[1][1] - feet[0][1];
+  const update = (dt, view) => {
+    hit.value.w = Math.min(2, hit.value.w + dt);
+    if (!view) return;
+    const x = view.x - ax, z = view.z - az;
+    const u = THREE.MathUtils.clamp((x*dx + z*dz) / (dx*dx + dz*dz), -.5, .5);
+    coverage.value = THREE.MathUtils.smoothstep(Math.hypot(x-u*dx, z-u*dz), 5, 12);
+  };
+  arch.material.onBeforeCompile = s => {
+    GRIME_V(s); GRIME_F(s, !full);
+    s.uniforms.archCoverage = coverage;
+    s.fragmentShader = 'uniform float archCoverage;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', `
+      #include <clipping_planes_fragment>
+      if (archCoverage < 1. && fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(.06711,.00584)))) >= archCoverage) discard;
+    `);
+    s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', `{ float l=dot(diffuseColor.rgb,vec3(.3,.59,.11)),up=smoothstep(1.,7.,vLift);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(l)*1.1+.01,.12+.12*up);
         diffuseColor.rgb*=mix(.5,1.03,smoothstep(.15,3.2,vLift));   // the foot of a leg sits in its own occlusion and the turf's bounce
         diffuseColor.rgb*=1.-.14*smoothstep(.55,.95,wNoise(vec3(vWp.x*13.,vWp.y*.4,vWp.z*13.)))*(1.-up*.4); }
@@ -800,5 +836,5 @@ export function dressCourse({ holes, height, trees, bushes = [], corridor, def, 
     paint.castShadow = paint.receiveShadow = true; meshes.push(paint);
   }
   for (const g of [...K.lists.print, ...K.lists.steel, ...K.lists.arch, ...K.lists.paint]) g.dispose();
-  return { meshes, capsules, camCapsules };
+  return { meshes, capsules, camCapsules, strike, update };
 }

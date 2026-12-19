@@ -91,6 +91,19 @@ try {
   report.checks.push('Short swipe completes windup continuously and launches at phase .62');
   await page.waitFor('__chains.G.players[0].strokes === 1',30000);
   report.checks.push('Real touch throw reaches a scored result');
+  // A transparent equipment bar used to intercept the gap beside the power dial.
+  await page.waitFor('__chains.G.phase === "aim"',30000);
+  await page.device({width:390,height:844,mobile:true,touch:true});
+  await pause(400);
+  await page.eval('document.querySelector("#throwRow [data-id=backhand]").click()');
+  assert.equal(await page.eval('document.elementFromPoint(146,812).closest("#pad")?.id'), 'pad');
+  assert.equal(await page.eval('document.elementFromPoint(323,812).closest("button")?.id'), 'btnDiscPicker');
+  await page.swipe(146,812,323,812);
+  await page.waitFor('__chains.G.phase === "flight"',6000);
+  assert.equal(await page.eval('__chains.G.lastParams.power'),1);
+  await page.waitFor('__chains.G.players[0].strokes === 2',30000);
+  assert.equal(await page.eval('document.getElementById("btnDiscPicker").getAttribute("aria-expanded")'),'false');
+  report.checks.push('A full stroke starting in the equipment gap and ending on Disc scores exactly once');
   assert.deepEqual(page.errors,[],'no browser or shader errors');
   report.errors=page.errors;report.passed=true;
   console.log('PASS live charging, cancellation, continuous release, launch and scoring');

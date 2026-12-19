@@ -36,7 +36,9 @@ export function createAthleteMotion({ joints, actor, skin, group }) {
   // the actor height that stands shoe k (0 left, 1 right) on the ground, and that sole's centre (world) into `at`; no ground: the centre only
   function sole(k, at = null, onGround = true) {
     let need = -Infinity; at?.set(0, 0, 0); const s = soles[k], n = onGround ? s.length : s.centre;
-    for (let j = 0; j < n; j++) { skin.getVertexPosition(s[j], point); skin.localToWorld(point); if (onGround) need = Math.max(need, ground(point.x, point.z) + .012 - point.y + actor.position.y); if (j < s.centre) at?.add(point); }
+    // The actor can move between solves, never between samples of the same sole.
+    skin.updateWorldMatrix(true, false);
+    for (let j = 0; j < n; j++) { skin.getVertexPosition(s[j], point); point.applyMatrix4(skin.matrixWorld); if (onGround) need = Math.max(need, ground(point.x, point.z) + .012 - point.y + actor.position.y); if (j < s.centre) at?.add(point); }
     at?.divideScalar(s.centre || 1); return need;
   }
   return {

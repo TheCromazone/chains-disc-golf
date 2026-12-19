@@ -346,13 +346,34 @@ function hitBasket(s, w) {
   if (d < 0.13 && h < 1.34 && vr < 0) { s.v[0] -= 1.5 * vr * nx; s.v[2] -= 1.5 * vr * nz; s.v[0] *= 0.4; s.v[2] *= 0.4; s.events.push('pole'); }
 }
 
+// A water crossing can leave the last dry sample only millimetres inland.
+// Estimate the bank normal from nearby water, then leave space for both feet.
+function bankLie(s, w) {
+  const [x, , z] = s.lastIn;
+  let dx = 0, dz = 0;
+  for (let i = 0; i < 8; i++) {
+    const u = Math.cos(i * Math.PI / 4), v = Math.sin(i * Math.PI / 4);
+    if (w.inWater(x + u * .55, z + v * .55)) { dx -= u; dz -= v; }
+  }
+  const d = Math.hypot(dx, dz);
+  if (d < .01) return s.lastIn;
+  for (const setback of [.8, .45]) {
+    const a = x + dx / d * setback, b = z + dz / d * setback;
+    if (w.inBounds(a, b) && !w.inWater(a, b) && Math.abs(w.height(a, b) - w.height(x, z)) < .35) return [a, 0, b];
+  }
+  return s.lastIn;
+}
+
 export function resultOf(s, w) {
   const b = w.basket;
   const holed = !!s.holed;
   const ob = !!s.ob;
   const rest = [s.p[0], s.p[1], s.p[2]];
   let lie = rest;
-  if (ob) { const li = s.lastIn; lie = [li[0], w.height(li[0], li[2]) + 0.015, li[2]]; }
+  if (ob) {
+    const li = s.mode === 'water' ? bankLie(s, w) : s.lastIn;
+    lie = [li[0], w.height(li[0], li[2]) + 0.015, li[2]];
+  }
   const dist = b ? Math.hypot(lie[0] - b.x, lie[2] - b.z) : 0;
   const thrown = Math.hypot(rest[0] - s.start[0], rest[2] - s.start[2]);
   return { holed, ob, rest, lie, dist, thrown, maxH: s.maxH, airTime: s.t };

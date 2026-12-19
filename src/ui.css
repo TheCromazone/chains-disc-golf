@@ -20,13 +20,29 @@ html, body, button, input, .overlay, #hud { touch-action: manipulation; }   /* i
 input { -webkit-user-select: text; user-select: text; }
 #gestureTrace { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0; pointer-events: none; color: #5cf0a8; }
 #gestureTrace.active { opacity: 1; }
+.trace-scale { fill: none; stroke: #fff; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px #061e31); }
+.trace-scale line { stroke-dasharray: 1 6; }
+.stroking #controls .equipment-summary button { pointer-events: none; opacity: .45; }
 #gestureTrace.invalid { color: #ff6d68; }
 #gestureTrace polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 #gestureTrace .trace-edge { stroke: #12374e99; stroke-width: 10; }
 #gestureTrace .trace-line { stroke: currentColor; stroke-width: 4; }
 #gestureTrace circle { fill: currentColor; stroke: #ffffff; stroke-width: 2; }
 @media (pointer: coarse) { button { min-height: 44px; } input { font-size: 16px; } }
-.hidden { display: none !important; }
+.hidden, #roundPrep[hidden] { display: none !important; }
+#menuError:not([hidden]) { position: fixed; z-index: 121; top: calc(12px + env(safe-area-inset-top));
+  left: 50%; transform: translateX(-50%); width: max-content; max-width: 88vw; padding: 12px 16px;
+  background: #291923; color: white; border-inline-start: 4px solid #ff926a; border-radius: 6px;
+  text-align: center; pointer-events: none; }
+#roundPrep { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center;
+  background: #071510af; touch-action: none; }
+#roundPrep > div { display: flex; gap: 16px; align-items: center; padding: 18px 26px;
+  color: white; background: #0c1518f5; border-radius: 14px; border: 1px solid #ffffff36;
+  box-shadow: 0 12px 30px #0004; font: 800 25px/1.1 var(--display); text-transform: uppercase; }
+#roundPrep small { display: block; color: var(--mint); font-size: 13px; margin-bottom: 4px; letter-spacing: .14em; }
+#roundPrep i { width: 32px; height: 32px; border-radius: 50%; border: 3px solid #ffffff33;
+  border-right-color: var(--mint); border-top-color: var(--mint); animation: rot .85s linear infinite; }
+@media (prefers-reduced-motion: reduce) { #roundPrep i { animation: none; } }
 button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 10px 14px; font: inherit; font-weight: 650; color: inherit; border: 1px solid var(--border); border-radius: 10px; background: linear-gradient(155deg, #ffffffb8, #e5f6ff6b); box-shadow: inset 1px 1px 1px #fff, inset -1px -1px 1px #96c6da55, inset 0 0 9px #ffffff40, 0 3px 9px #17496918; backdrop-filter: blur(14px) saturate(1.45); -webkit-backdrop-filter: blur(14px) saturate(1.45); cursor: pointer; user-select: none; transition: transform 150ms var(--ease), background-color 120ms, border-color 120ms, color 120ms; }
 button:active:not(:disabled) { transform: scale(.96); }
 button:disabled { cursor: default; }
@@ -183,8 +199,10 @@ h2 { font-family: var(--display); font-size: 30px; font-weight: 800; letter-spac
 .sound-toggle:not(.muted-sound) .sound-on, .sound-toggle.muted-sound .sound-off { opacity: 1; transform: scale(1); filter: blur(0); }
 /* Equipment: two compact chips in the bottom corners; their pickers pop up above them. */
 #hud > #controls { position: absolute; left: 12px; right: 12px; bottom: calc(12px + var(--sab)); z-index: 3; pointer-events: none; transition: opacity .3s var(--ease); }   /* gone while someone else throws (ui.js setControlsEnabled): at 35% the chips still stood on a putter's feet, and the waiting line names the throw and disc */
-.equipment-summary { display: flex; justify-content: space-between; }
-.equipment-summary > button { pointer-events: auto; width: 110px; min-height: 40px; padding: 4px 6px 4px 8px; gap: 6px; justify-content: flex-start; border-radius: 8px; border-color: #ffffff2e; background: #0c1114c4; color: #fff; box-shadow: 0 2px 8px #0006; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+/* Only the two chips intercept a thumb. The clear space between them belongs to the pad. */
+.equipment-summary { display: flex; justify-content: space-between; pointer-events: none; }
+#hud.spectating #controls .equipment-summary button { pointer-events: none; }
+.equipment-summary > button { pointer-events: auto; width: 110px; min-height: 44px; padding: 4px 6px 4px 8px; gap: 6px; justify-content: flex-start; border-radius: 8px; border-color: #ffffff2e; background: #0c1114c4; color: #fff; box-shadow: 0 2px 8px #0006; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
 .equipment-summary > button .icon { width: 18px; height: 18px; }
 .equipment-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: flex-start; text-align: left; }
 .equipment-copy small { color: var(--mint); font-size: 9px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; line-height: 1; }
@@ -839,3 +857,17 @@ body.gfx-lost::after { content: 'Restoring graphics…'; position: fixed; left: 
   .wr-actions > * { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .wr-card.new, .wr-card.pop .wr-pill, .wr-card.pop .wr-badge, .wr-round.changed, #btnLobbyStart.armed { animation: none; } }
+
+/* Indicate where a swipe must begin. Pointer capture still allows a long
+   follow-through across the rest of the HUD. */
+body[data-phase='aim']:not(.thrown) #hud:not(.spectating,.equipment-open) #pad::before {
+  content: ''; position: absolute; pointer-events: none; inset: 0;
+  border-top: 1px dashed #e9ffff9c;
+  background: linear-gradient(#06203228, transparent 48%);
+}
+@media (pointer: coarse) and (min-aspect-ratio: 6/5) {
+  body[data-phase='aim']:not(.thrown) #hud:not(.spectating,.equipment-open) #pad::before {
+    border-top: none; border-left: 1px dashed #e9ffff9c;
+    background: linear-gradient(90deg,#06203228,transparent 45%);
+  }
+}
