@@ -364,7 +364,9 @@ let courseQueue=Promise.resolve(),wantedCourse=null;   // the last course asked 
 function loadCourse(id){wantedCourse=id;courseQueue=courseQueue.catch(()=>{}).then(()=>applyCourse(id));return courseQueue;}
 async function applyCourse(id) {
   const def = courseById(id); if (course && course.def.id === def.id && course.quality === G.settings.quality) return;
-  const first = !course; if (!first) { UI.fade(true); await sleep(340); }
+  // Course selection has its own opaque status. Let it paint before rebuilding.
+  const fade = !!course && $('roundPrep').hidden;
+  if (fade) { UI.fade(true); await sleep(340); }
   course?.dispose(); post?.dispose(); post = null; resolutionScale = 1; resolution.restart(); frameAverage = 1/60; resize();
   renderer.toneMapping = toneFor(G.settings.quality); document.body.classList.toggle('gfx-mobile', G.settings.quality === 'low');
   // Full: HDRI ambient, reflective water and a bloom + grade pass. Lite: same textures, no render targets.
@@ -382,7 +384,7 @@ async function applyCourse(id) {
   if (hero) placeHero();
   if (G.phase === 'menu' && hero) updateCamera(10);   // snap the menu camera to the new course
   if (window.__chains) Object.assign(window.__chains, { course, world, holes });
-  if (!first) UI.fade(false);
+  if (fade) UI.fade(false);
 }
 
 // ---------- game flow ----------
@@ -399,6 +401,7 @@ function prepFrame() {
 async function startGame(config) {
   const run = ++startRun;
   const prep = $('roundPrep'), detail = prep.querySelector('b');
+  prep.querySelector('small').textContent = 'Preparing round';
   detail.textContent = 'Setting up the tee';
   prep.hidden = false;
   try {
@@ -1604,7 +1607,32 @@ const me = () => ({ name: G.avatar.name.trim() || 'You', avatar: G.avatar });
 $('btnSolo').onclick = () => G.phase === 'menu' && startGame({ mode: 'solo', holeCount: +G.settings.holes, order: G.settings.order, players: [me(), { name: BOT_NAMES[0], isBot: true, difficulty: G.settings.difficulty }, { name: BOT_NAMES[1], isBot: true, difficulty: G.settings.difficulty }] });
 
 // courses + locker room
-$('btnCourses').onclick = () => { UI.hide('menu'); UI.show('courses'); cam.mode = 'courses'; sfx.click(); UI.renderCourseCards(COURSES, LAYOUTS, G.courseId, async id => { sfx.click(); UI.hide('courses'); UI.show('menu'); cam.mode = 'menu'; await loadCourse(id); }, id => asset('courses', id)); };
+$('btnCourses').onclick = () => { UI.hide('menu'); UI.show('courses'); cam.mode = 'courses'; sfx.click(); UI.renderCourseCards(COURSES, LAYOUTS, G.courseId, chooseCourse, id => asset('courses', id)); };
+
+async function chooseCourse(id) {
+  const prep = $('roundPrep');
+  if (!prep.hidden) return;
+  sfx.click();
+  const def = courseById(id);
+  prep.querySelector('small').textContent = 'Changing course';
+  prep.querySelector('b').textContent = def.name;
+  prep.hidden = false;
+  try {
+    await prepFrame();
+    await loadCourse(def.id);
+    UI.hide('courses');
+    UI.show('menu');
+    cam.mode = 'menu';
+    updateCamera(10);
+    await prepFrame();
+  } catch (error) {
+    console.error('Course setup failed', error);
+    wantedCourse = G.courseId;
+    UI.toast('Course could not load', 'Select another course', 3000);
+  } finally {
+    if (G.phase === 'menu') prep.hidden = true;
+  }
+}
 $('btnCoursesBack').onclick = () => { UI.hide('courses'); UI.show('menu'); cam.mode = 'menu'; };
 let heroTimer = null;
 const onAvatarChange = (k, v) => { G.avatar[k] = v; saveLocal('chains.avatar', G.avatar); updateHub(); if (k === 'name') return; if (['eyes','eyeColor','brows','nose','mouth','facialHair','glasses','shades'].includes(k)) { hero?.setFace?.(G.avatar); return; } clearTimeout(heroTimer); heroTimer = setTimeout(makeHero, 120); };

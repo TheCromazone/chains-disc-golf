@@ -853,3 +853,17 @@ body.gfx-lost::after { content: 'Restoring graphics…'; position: fixed; left: 
   .wr-actions > * { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .wr-card.new, .wr-card.pop .wr-pill, .wr-card.pop .wr-badge, .wr-round.changed, #btnLobbyStart.armed { animation: none; } }
+
+/* Indicate where a swipe must begin. Pointer capture still allows a long
+   follow-through across the rest of the HUD. */
+body[data-phase='aim']:not(.thrown) #hud:not(.spectating,.equipment-open) #pad::before {
+  content: ''; position: absolute; pointer-events: none; inset: 0;
+  border-top: 1px dashed #e9ffff9c;
+  background: linear-gradient(#06203228, transparent 48%);
+}
+@media (pointer: coarse) and (min-aspect-ratio: 6/5) {
+  body[data-phase='aim']:not(.thrown) #hud:not(.spectating,.equipment-open) #pad::before {
+    border-top: none; border-left: 1px dashed #e9ffff9c;
+    background: linear-gradient(90deg,#06203228,transparent 45%);
+  }
+}
