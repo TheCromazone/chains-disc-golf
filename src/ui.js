@@ -11,19 +11,23 @@ const signed = v => { const s = Math.abs(v).toFixed(1); return (v < 0 && s !== '
 // A double tap on a button that swaps screens lands its second tap on whatever the new screen has there (Leave round →
 // Graphics: Desktop on a phone on its side). Suppress just the second tap near
 // the original point. A quick tap elsewhere is a deliberate new selection.
-let shownAt = 0;
-export const show = id => { const el = $(id); if (el?.classList.contains('overlay') && el.classList.contains('hidden')) shownAt = performance.now(); el?.classList.remove('hidden'); };
+let screenVersion = 0;
+export const show = id => {
+  const el = $(id);
+  if (el?.classList.contains('overlay') && el.classList.contains('hidden')) screenVersion++;
+  el?.classList.remove('hidden');
+};
 let lastTap = null;
 document.addEventListener('click', e => {
-  if (!e.isTrusted || !e.detail || !e.target.closest?.('.overlay')) return;
+  if (!e.isTrusted || !e.detail || !e.target.closest?.('.overlay, dialog')) return;
   const now = performance.now();
-  if (lastTap && now - shownAt < 350 && now - lastTap.t < 350 &&
+  if (lastTap && lastTap.screen !== screenVersion && now - lastTap.t < 350 &&
       Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 36) {
     e.stopPropagation();
     e.preventDefault();
     return;
   }
-  lastTap = { x: e.clientX, y: e.clientY, t: now };
+  lastTap = { screen: screenVersion, x: e.clientX, y: e.clientY, t: now };
 }, true);
 export const hide = id => $(id)?.classList.add('hidden');
 export function confirmLeave() {
@@ -37,6 +41,16 @@ export function setConnecting(id, busy) {
   const b = $(id), label = b.querySelector('span:last-child');
   b.disabled = busy; b.setAttribute('aria-busy', String(busy));
   label.textContent = busy ? 'Connecting…' : id === 'btnCreate' ? 'Create a room' : 'Join';
+}
+
+// The gameplay toast lives in the hidden HUD during setup and course changes.
+let errorTimer;
+export function menuError(message = '') {
+  const panel = $('menuError');
+  clearTimeout(errorTimer);
+  panel.textContent = message;
+  panel.hidden = !message;
+  if (message) errorTimer = setTimeout(() => { panel.hidden = true; }, 4500);
 }
 
 let toastTimer = null;

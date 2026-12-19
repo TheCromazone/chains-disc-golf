@@ -1,5 +1,11 @@
 // Estimate sustained pressure in seconds, independently of the display's
 // refresh rate. A stable 30 Hz WebView should keep its native resolution.
+export function canResizeScene(game) {
+  // Keep the same buffers until the landing shot cuts to the next player.
+  return !game.flight && !game.pending && game.phase !== 'windup' &&
+    game.phase !== 'release' && game.phase !== 'result' && game.phase !== 'loading';
+}
+
 export function createResolutionController(mobile) {
   const slow = 1 / (mobile ? 28 : 49), fast = 1 / (mobile ? 42 : 57);
   const floor = mobile ? .75 : .60;

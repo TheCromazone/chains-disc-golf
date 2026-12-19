@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createResolutionController } from './resolution.js';
+import { canResizeScene, createResolutionController } from './resolution.js';
 import { buildCourse, makeRng, COURSES, courseById, courseLayout } from './course.js';
 import { DISCS, THROWS, discById, launch, step, DT, isDone, resultOf, simulate, speedFor, releasePos } from './physics.js';
 import { createCharacter, DEFAULT_AVATAR, AVATAR_OPTIONS, randomAvatar } from './player.js';
@@ -360,23 +360,41 @@ function holdDisc(char, mesh, n, spin, throwType) {
   setDiscPose(mesh, [_v.x, _v.y, _v.z], [_nrm.x, _nrm.y, _nrm.z], spin);
 }
 function updateHub() { const i = COURSES.findIndex(c => c.id === G.courseId); UI.setHub({ name: G.avatar.name, jersey: G.avatar.jersey, course: COURSES[i], holes: LAYOUTS[i], img: asset('courses', G.courseId) }); }
-let courseQueue=Promise.resolve(),wantedCourse=null;   // the last course asked for: Play pressed mid-load starts there, not on the one still showing
-function loadCourse(id){wantedCourse=id;courseQueue=courseQueue.catch(()=>{}).then(()=>applyCourse(id));return courseQueue;}
+let courseQueue = Promise.resolve(), wantedCourse = null;
+function loadCourse(requested) {
+  const id = courseById(requested).id;
+  wantedCourse = id;
+  courseQueue = courseQueue.catch(() => {}).then(() => {
+    if (id === wantedCourse) return applyCourse(id);
+  });
+  return courseQueue;
+}
 async function applyCourse(id) {
   const def = courseById(id); if (course && course.def.id === def.id && course.quality === G.settings.quality) return;
   // Course selection has its own opaque status. Let it paint before rebuilding.
   const fade = !!course && $('roundPrep').hidden;
   if (fade) { UI.fade(true); await sleep(340); }
-  course?.dispose(); post?.dispose(); post = null; resolutionScale = 1; resolution.restart(); frameAverage = 1/60; resize();
-  renderer.toneMapping = toneFor(G.settings.quality); document.body.classList.toggle('gfx-mobile', G.settings.quality === 'low');
-  // Full: HDRI ambient, reflective water and a bloom + grade pass. Lite: same textures, no render targets.
-  effects = G.settings.quality === 'high' ? await import('./effects.js') : null;
+  try {
+    await rebuildCourse(def);
+  } finally {
+    if (fade) UI.fade(false);
+  }
+}
+async function rebuildCourse(def) {
+  // Keep the current scene usable while the module and sky are in flight.
+  const quality = G.settings.quality;
+  const nextEffects = quality === 'high' ? await import('./effects.js') : null;
   // The sky panorama (course.js skyDome), loaded before the build because the environment fill is prefiltered from the dome. Mobile takes the 2048 copy.
   // Phones only: on Desktop the bloom, shafts and aerial pass blew a sunlit cloud in the tee's canopy gap into a warm smudge
   // (blind check: phone light 4/4, intro 4/4; desktop look 0/4), so Desktop keeps the gradient dome.
-  const panoUrl = G.settings.quality === 'low' && asset('skies', def.id + '-mobile');
+  const panoUrl = quality === 'low' && asset('skies', def.id + '-mobile');
   const pano = panoUrl ? await new THREE.TextureLoader().loadAsync(panoUrl).then(t => Object.assign(t, { colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter, generateMipmaps: false })).catch(() => null) : null;   // magnified almost everywhere, and no mip chain means no seam where the azimuth wraps; null, not false: course.dispose() calls pano?.dispose() (Desktop's false threw and left every later course change on a black screen)
-  course = buildCourse(scene, renderer, { course: def, quality: G.settings.quality, effects, pano });
+  if (def.id !== wantedCourse) { pano?.dispose(); return; }
+  course?.dispose(); course = null;
+  post?.dispose(); post = null; resolutionScale = 1; resolution.restart(); frameAverage = 1/60; resize();
+  renderer.toneMapping = toneFor(quality); document.body.classList.toggle('gfx-mobile', quality === 'low');
+  effects = nextEffects;
+  course = buildCourse(scene, renderer, { course: def, quality, effects, pano });
   if (effects) { post = effects.postprocessing(renderer, scene, camera, { photographic: true }); resize(); }   // no temporal resolve on Desktop (see draw())
   windFx?.dispose(); windFx = createWindFx(scene, course.holes, course.world.height);
   world = course.world; holes = course.holes; course.setHole(0);
@@ -384,7 +402,6 @@ async function applyCourse(id) {
   if (hero) placeHero();
   if (G.phase === 'menu' && hero) updateCamera(10);   // snap the menu camera to the new course
   if (window.__chains) Object.assign(window.__chains, { course, world, holes });
-  if (fade) UI.fade(false);
 }
 
 // ---------- game flow ----------
@@ -400,6 +417,7 @@ function prepFrame() {
 }
 async function startGame(config) {
   const run = ++startRun;
+  UI.menuError();
   const prep = $('roundPrep'), detail = prep.querySelector('b');
   prep.querySelector('small').textContent = 'Preparing round';
   detail.textContent = 'Setting up the tee';
@@ -410,7 +428,7 @@ async function startGame(config) {
     if (run === startRun) {
       console.error('Round setup failed', error);
       toMenu();
-      UI.toast('Round could not start', 'Please try again', 3000);
+      UI.menuError('Round could not start. Please try again.');
     }
     return false;
   } finally {
@@ -421,7 +439,10 @@ async function prepareRound(config, run, detail) {
   G.phase = 'loading'; G.inbox = []; G.flight = null; G.remoteShot = null; G.pending = null; G.tween = null; G.cur = -1; cam.mode = 'courses';
   await prepFrame();
   if (run !== startRun || G.phase !== 'loading') return false;
-  clearPlayers(); await gfxSwitch.catch(() => {}); await loadCourse(config.courseId || wantedCourse || G.courseId);
+  clearPlayers();
+  await gfxSwitch.catch(() => {});
+  if (run !== startRun || G.phase !== 'loading') return false;
+  await loadCourse(config.courseId || wantedCourse || G.courseId);
   if (run !== startRun || G.phase !== 'loading') return false;   // left (or restarted) while the course loaded: no ghost round
   hero.group.visible = false;
   G.sessionId = config.sessionId || crypto.randomUUID(); G.shotSeq = 0; G.lastShotSeq = 0;
@@ -795,6 +816,8 @@ function applyRemoteThrow(m) {   // only called when this client is idle in 'aim
   windUp(p, G.throwType, .7, () => doThrow(m.pi, {}, sim), u => UI.setPower(m.params.power * u));   // the watcher's ring fills to their power, as it does for a bot (it sat on an empty POWER)
 }
 function toMenu() {
+  ++startRun;
+  $('roundPrep').hidden = true;
   if (G.net?.isHost) try { G.net.broadcast({ t: 'closed' }); } catch { /* best effort */ }
   else if (G.net) try { G.net.toHost({ t: 'bye' }); } catch { /* best effort */ }   // left on purpose: the host need not hold the place
   celebration.clear();
@@ -802,7 +825,8 @@ function toMenu() {
   G.sessionId = ''; G.cur = -1; G.nextRequested = null; G.syncing = false; G.room = null; $('online').classList.remove('in-room');
   G.phase = 'menu'; G.flight = null; G.pending = null; G.tween = null; cam.mode = 'menu'; G.inbox = [];
   clearPlayers(); preview.visible = false; for (const id of ['hud', 'score', 'online', 'setup', 'courses', 'locker']) UI.hide(id); UI.show('menu');
-  hero.group.visible = true; course.setHole(0); placeHero();
+  hero.group.visible = true;
+  if (course) { course.setHole(0); placeHero(); }
   if (G.net) { G.net.close(); G.net = null; }
   G.mode = 'solo'; G.matchId = null; matches.refreshBadge(); roomMark(null);
 }
@@ -1453,7 +1477,7 @@ function frame(dt, rawDt, background) {
   // until the stroke and chase have finished. Recovery needs several seconds of headroom.
   if (!background && rawDt > .004 && rawDt < .1 && !document.hidden) {
     frameAverage += (rawDt - frameAverage) * (1 - Math.exp(-rawDt / .55));
-    const canResize = !forcedDpr && !G.flight && !G.pending && G.phase !== 'windup' && G.phase !== 'loading';
+    const canResize = !forcedDpr && canResizeScene(G);
     const next = resolution.sample(rawDt, frameAverage, resolutionScale, canResize);
     if (next !== resolutionScale) { resolutionScale = next; resize(); }
   }
@@ -1597,7 +1621,21 @@ try { G.settings.order = safeOrder(localStorage.getItem('chains.order')); } catc
 UI.seg('orderSeg', setOrder); UI.seg('setupOrderSeg', setOrder); setOrder(G.settings.order);
 $('qualSeg').querySelector(`[data-v="${G.settings.quality}"]`)?.classList.add('on'); $('qualSeg').querySelector(`[data-v="${G.settings.quality === 'low' ? 'high' : 'low'}"]`)?.classList.remove('on');
 let gfxSwitch = Promise.resolve();   // a graphics switch in flight: Play waits for it, and taps in a row apply in order
-UI.seg('qualSeg', v => { G.settings.quality = v; resize(); gfxSwitch = gfxSwitch.catch(() => {}).then(async () => { await loadModels(renderer, v); await loadCourse(G.courseId); makeHero(); upgradeBodies(); }); });
+UI.seg('qualSeg', v => {
+  G.settings.quality = v;
+  resize();
+  gfxSwitch = gfxSwitch.then(async () => {
+    if (G.settings.quality !== v) return;
+    await loadModels(renderer, v);
+    if (G.settings.quality !== v) return;
+    await loadCourse(wantedCourse || G.courseId);
+    makeHero();
+    upgradeBodies();
+  }).catch(error => {
+    console.error('Graphics change failed', error);
+    if (G.phase === 'menu') UI.menuError('Graphics could not load. Please try again.');
+  });
+});
 // Mobile's full-detail bodies land after the first frame: rebuild the clubhouse athlete on them, and the round's athletes while the
 // player lines up his own shot (otherwise at the next turn change)
 function upgradeBodies() { fullBodies.then(async up => { while (warming) await warming; if (!up) return; if (hero?.group.visible) makeHero(); const p = curP(); if (p && G.phase === 'aim' && isMine(p) && !p.runUp) G.players.forEach(upgradeBody); }); }
@@ -1611,26 +1649,35 @@ $('btnCourses').onclick = () => { UI.hide('menu'); UI.show('courses'); cam.mode 
 
 async function chooseCourse(id) {
   const prep = $('roundPrep');
-  if (!prep.hidden) return;
+  if (!prep.hidden || G.phase !== 'menu') return;
+  const run = ++startRun;
+  const active = () => run === startRun && G.phase === 'menu';
+  document.activeElement?.blur?.();
+  UI.menuError();
   sfx.click();
   const def = courseById(id);
+  wantedCourse = def.id;
   prep.querySelector('small').textContent = 'Changing course';
   prep.querySelector('b').textContent = def.name;
   prep.hidden = false;
   try {
     await prepFrame();
+    await gfxSwitch.catch(() => {});
+    if (!active()) return;
     await loadCourse(def.id);
+    if (!active()) return;
     UI.hide('courses');
     UI.show('menu');
     cam.mode = 'menu';
     updateCamera(10);
     await prepFrame();
   } catch (error) {
+    if (!active()) return;
     console.error('Course setup failed', error);
     wantedCourse = G.courseId;
-    UI.toast('Course could not load', 'Select another course', 3000);
+    UI.menuError('Course could not load. Select another course.');
   } finally {
-    if (G.phase === 'menu') prep.hidden = true;
+    if (active()) prep.hidden = true;
   }
 }
 $('btnCoursesBack').onclick = () => { UI.hide('courses'); UI.show('menu'); cam.mode = 'menu'; };

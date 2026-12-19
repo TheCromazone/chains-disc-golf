@@ -1,7 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createResolutionController } from '../src/resolution.js';
+import { canResizeScene, createResolutionController } from '../src/resolution.js';
 import { setupInput } from '../src/input.js';
+
+test('hold buffers after flight until the next turn even with recovery queued', () => {
+  const c = createResolutionController(false);
+  let scale = .8;
+  for (const phase of ['windup', 'release', 'flight', 'result']) {
+    for (let i = 0; i < 240; i++) scale = c.sample(1/60, 1/60, scale,
+      canResizeScene({ phase, flight: phase === 'flight' }));
+    assert.equal(scale, .8);
+  }
+  assert.equal(c.sample(1/60, 1/60, scale, canResizeScene({ phase: 'aim' })), .85);
+});
 
 test('stable mobile cadence, startup, pressure, recovery and flight lock', () => {
   const controller = createResolutionController(true);
