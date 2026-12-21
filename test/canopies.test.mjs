@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { CANOPY_DATA } from '../src/canopy-data.js';
 
-const metadata = JSON.parse(readFileSync('art/blender/canopies-r4.json', 'utf8'));
+// art/ holds the Blender sources and is left out of the Mac's sparse checkout. Every geometry check below
+// still runs there; only the cross-check against the Blender export's counts needs this file.
+const METADATA = 'art/blender/canopies-r4.json';
+const metadata = existsSync(METADATA) ? JSON.parse(readFileSync(METADATA, 'utf8')) : null;
+if (!metadata) console.log(`${METADATA} is not checked out (sparse checkout without art/): skipping the Blender count cross-check.`);
 assert.equal(Object.keys(CANOPY_DATA).length, 6);
 const signatures = new Set();
 let totalTriangles = 0;
@@ -46,8 +50,10 @@ for (const species of ['pine', 'deciduous']) for (let variant = 0; variant < 3; 
   assert(Math.min(...ao) <= 110 && Math.max(...ao) >= 250, `${key} shaded interior and clean exterior`);
   assert(new Set(ao).size > 30, `${key} baked occlusion is spatially varied`);
   assert(triangles <= (species === 'pine' ? 540 : 576), `${key} no increase over previous Lite crown budget`);
-  assert.equal(triangles, metadata.crowns[key].triangles);
-  assert.equal(count, metadata.crowns[key].vertices);
+  if (metadata) {
+    assert.equal(triangles, metadata.crowns[key].triangles);
+    assert.equal(count, metadata.crowns[key].vertices);
+  }
   signatures.add(base64); totalTriangles += triangles;
 }
 assert.equal(signatures.size, 6, 'six distinct authored silhouettes');
