@@ -69,7 +69,7 @@ function chestShare(p, groups, links, weights, skeleton, armBlock, armFloor, hol
     if (!sleeve) chest.push(w);
   });
   // Her cloth layers are not joined to each other: link neighbours across them so the smoothing below moves them together.
-  const near = .018, cells = new Map(), cell = (w, dx = 0, dy = 0, dz = 0) => { const i = groups[w][0]; return [Math.floor(p.getX(i) / near) + dx, Math.floor(p.getY(i) / near) + dy, Math.floor(p.getZ(i) / near) + dz].join(); };
+  const near = .018, cells = new Map(), cell = (w, dx = 0, dy = 0, dz = 0) => { const i = groups[w][0]; return (Math.floor(p.getX(i) / near) + dx) * 1e6 + (Math.floor(p.getY(i) / near) + dy) * 1e3 + Math.floor(p.getZ(i) / near) + dz; };
   for (const w of chest) { const k = cell(w); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(w); }
   for (const w of chest) for (let k = 0; k < 27; k++) for (const o of cells.get(cell(w, k % 3 - 1, Math.floor(k / 3) % 3 - 1, Math.floor(k / 9) - 1)) || []) {
     if (o <= w || links[w].has(o)) continue;

@@ -62,6 +62,8 @@ const turn = (match, at) => { st = createStats(mem, ['pine', 'lake']); st.beginR
 st.reset(); assert.equal(turn('m1', 0), null); assert.equal(turn('m2', 0), null); assert.equal(turn('m1', 1), null);
 assert.equal(turn('m1', 2).toPar, -3); assert.equal(st.data.career.rounds, 1); assert.equal(st.data.rounds[0].mode, 'async'); assert.deepEqual(Object.keys(st.data.open), ['m2'], 'a filed card is closed, the other match stays open');
 assert.equal(turn('m2', 2), null, 'a turn that does not follow on never files'); assert.equal(st.data.career.rounds, 1); assert.equal(st.data.career.holes, 5);
+// a hole played again (finished offline, or the app closed before the match took the score) replaces its line on the card
+st.reset(); turn('m3', 0); turn('m3', 1); turn('m3', 1); assert.equal(st.data.open.m3.holes.length, 2); assert.equal(turn('m3', 2)?.toPar, -3, 'a replayed hole must not lose the card');
 assert.deepEqual(parse('{"v":1,"open":{"x":{"course":"pine","n":3,"holes":[{}],"scores":["a"],"pars":[3]}}}').open, {}, 'a damaged card is dropped');
 // a store that throws (private mode, quota) never stops the round
 st = createStats({ getItem() { throw new Error('denied'); }, setItem() { throw new Error('full'); } });

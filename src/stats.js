@@ -108,8 +108,8 @@ export function createStats(storage = null, courseIds = []) {
     // match, at: an invite match plays one hole a turn, so its card is kept between turns and picked up again at hole index `at`.
     // A hole that does not follow on (an earlier turn played on another device) still counts for the career, on a card that never files.
     beginRound({ courseId, holeCount, mode = 'solo', match = null, at = 0 }) {
-      const kept = match && at ? data.open[match] : null, on = kept?.holes.length === at ? kept : null;
-      round = { course: courseId, n: match && at && !on ? Infinity : holeCount, mode, match, holes: [...on?.holes || []], scores: [...on?.scores || []], pars: [...on?.pars || []], badges: [] }; hole = null;
+      const kept = match && at ? data.open[match] : null, on = kept?.holes.length >= at ? kept : null, upTo = a => (a || []).slice(0, at);   // longer than `at`: that hole is being played again
+      round = { course: courseId, n: match && at && !on ? Infinity : holeCount, mode, match, holes: upTo(on?.holes), scores: upTo(on?.scores), pars: upTo(on?.pars), badges: [] }; hole = null;
     },
     beginHole() { if (round) hole = []; },
     throw(ev) { if (hole && (hole.length || ev.tee !== false)) hole.push(ev); },   // a hole joined after its tee shot (a restored room) has no fairway to rate: it is left off the card
