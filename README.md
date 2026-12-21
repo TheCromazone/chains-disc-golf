@@ -22,6 +22,14 @@ Four courses, three or nine holes each:
 - **Lakeshore Links** — morning light, water in play on five holes.
 - **Gull Point Bluffs** — exposed coastal headland: the windiest course by far. Windsocks on every tee, drifting wind streaks and leaning grass show what the flight model is fighting.
 
+Hole 3 on each course is its signature hole: **The Keyhole** (a mandatory gate, water long), **Castaway** (a roped island green), **Skipping Stone** (an island in the pond) and **Crow's Nest** (a 16 m drop with out of bounds long). Missing an island plays from its drop zone.
+
+**Bag** — carry eight discs, each with its flight numbers, flight path and a line on when to throw it. The caddie suggests one for the shot, and the throw card reads speed, spin, distance, apex and hang time.
+
+**Career** — fairway hits, circle 1 and 2 in regulation, putting, scramble and OB rate, kept on the device with your course bests, last 30 rounds and 18 badges. Invite matches are filed when their last hole is played.
+
+**Hole map and settings** — tap the small map to grow it. Settings covers graphics, metres or feet, volume, throwing hand, putting stroke, turn order, reduced motion and larger HUD text.
+
 **Locker room** — a Blender-authored athlete (`tools/build-golfer-v2.py`) with Face / Hair / Outfit / Body tabs. Face: eyes, eye colour, brows, nose, mouth, facial hair and glasses are atlas decals on the head. Hair: twelve styles, seven kinds of headwear, colours for both. Outfit: shirt colour and style (hoops, stripes, sash, sleeves, split, chevron), trim, number, shorts, socks, shoes, wristbands. Body: skin, build, height and throwing hand (left-handers get mirrored clips and physics). Each player's appearance travels with them in online rooms.
 
 Works on phones (touch) and desktop (mouse or keyboard). On a phone, two thumbs: one drags the aim while the other swipes (on its side the screen splits, aim on the left and swipe on the right), and full power is one thumb stroke from wherever it starts. A first-turn tutorial walks through it with ghost thumbs (aim, throw, then both at once); replay it from the field guide. Hold Space for power and release to throw, arrows / WASD aim, Escape cancels, 1–4 select discs, Q / E cycle throws, T targets the basket and O opens overview. Add it to your home screen for a full-screen app.

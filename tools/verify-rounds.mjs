@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CHROME } from './chrome-path.mjs';
 
-const root = resolve(import.meta.dirname, '..'), port = 8190, dbg = 9190;
 const arg = (k, d) => process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d;
+const root = resolve(import.meta.dirname, '..'), port = +arg('--port', 8190), dbg = port + 1000;   // --courses pine --port 8191: one course a process, side by side
 const external = arg('--url', null), base = external || `http://localhost:${port}`, courses = arg('--courses', 'pine,meadow,lake,bluff').split(','), holes = arg('--holes', '3'), quality = arg('--quality', 'low'), order = arg('--order', 'away');
 const profile = mkdtempSync(join(tmpdir(), 'chains-rounds-'));
 const server = external ? null : spawn(process.execPath, ['serve.mjs', '--dist'], { cwd: root, env: { ...process.env, PORT: '' + port }, stdio: 'ignore' });
