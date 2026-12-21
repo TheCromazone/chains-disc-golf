@@ -38,6 +38,10 @@
 <div id="vignette" aria-hidden="true"></div>
 <div id="loading"><div class="load-brand"><small>Disc golf club</small>Chains</div><div class="spin"></div><div class="muted">Growing the course…</div></div>
 <div id="fade"></div>
+<div id="menuError" role="alert" hidden></div>
+<div id="roundPrep" role="status" hidden>
+  <div><i aria-hidden="true"></i><span><small>Preparing round</small><b></b></span></div>
+</div>
 <!-- target tag over the basket: placed every frame by the camera section of src/main.js, text by UI.setHud's dist -->
 <div id="pin" aria-hidden="true"><b><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="1.5" width="10" height="2.6" rx="1"/><path d="M5.2 4.1 7 9m1-4.9V9m2.8-4.9L9 9M3 9.4h10l-1.6 2.4H4.6zM8 11.8V15m-2.2 0h4.4"/></svg><span id="pinDist">85 m</span></b><i></i></div>
 <div id="landTag" aria-hidden="true"><b><span id="landDist">61 m</span><small id="landLeft">24 m left</small></b><i></i></div>
@@ -55,7 +59,8 @@
   <div id="power"><i class="power-target" aria-hidden="true"></i><div id="powerFill"></div></div>
   <div id="powerLabel">POWER</div>
   <div id="releaseTag" aria-hidden="true"></div>
-  <div id="shotPlan" aria-label="Estimated shot"><small id="planLabel">OPEN FLIGHT · 72% POWER</small><b id="planRange"></b><span id="planSurface"></span></div>
+  <div id="shotPlan" aria-label="Estimated shot"><small id="planLabel">OPEN FLIGHT · 72% POWER</small><b id="planRange"></b><span id="planSurface"></span><em id="planCaddie"></em></div>
+  <div id="throwStats" aria-hidden="true"></div>
   <div id="utilities">
     <button id="btnMute" class="sound-toggle" title="Mute sound" aria-label="Mute sound" aria-pressed="false"><span class="sound-icons"><span class="sound-on" data-icon="sound"></span><span class="sound-off" data-icon="mute"></span></span></button>
     <button id="btnUtilities" aria-label="Course tools" aria-expanded="false" aria-controls="sideBtns"><span data-icon="menu"></span></button>
@@ -63,9 +68,12 @@
       <button id="btnTarget" title="Aim at basket" aria-label="Aim at basket"><span data-icon="target"></span><span>Aim</span></button>
       <button id="btnOverview" title="Overview" aria-label="Overview"><span data-icon="map"></span><span>Overview</span></button>
       <button id="btnFull" class="hidden" title="Full screen" aria-label="Full screen" aria-pressed="false"><span data-icon="expand"></span><span>Full screen</span></button>
+      <button id="btnInSettings" title="Settings" aria-label="Settings"><span data-icon="sliders"></span><span>Settings</span></button>
       <button id="btnMenu" title="Menu" aria-label="Menu"><span data-icon="back"></span><span>Clubhouse</span></button>
     </div>
   </div>
+  <!-- ui: the hole from above (src/minimap.js): tee, fairway, water, the lie, the aim and its landing; a tap grows it -->
+  <button id="minimap" class="hidden" aria-label="Hole map" aria-expanded="false"><span class="mm-head"><b id="mmHole">Hole 1</b><span id="mmPar">Par 3</span></span><span id="mmArt"></span><span class="mm-foot" id="mmFoot"></span></button>
   <div id="react" aria-hidden="true"></div>
   <div id="toast" role="status" aria-live="polite"><b id="toastTitle"></b><span id="toastSub"></span></div>
   <!-- out of bounds, your own throw: DGM's choice (UI.obChoice); a tap anywhere else, or 6 s, plays the drop -->
@@ -81,7 +89,8 @@
   </div>
   <div id="aimZone" aria-hidden="true"><span><span data-icon="pan"></span>Drag to aim</span></div>
   <div id="pad">
-    <svg id="gestureTrace" aria-hidden="true"><polyline class="trace-edge"/><polyline class="trace-line"/><circle class="trace-start" r="5"/><circle class="trace-end" r="9"/></svg>
+    <svg id="gestureTrace" aria-hidden="true"><g class="trace-scale"><line/><path/></g><polyline class="trace-edge"/><polyline class="trace-line"/><circle class="trace-start" r="5"/><circle class="trace-end" r="9"/></svg>
+    <div class="keyboard-hint" aria-hidden="true"><b>Arrows / WASD to aim</b><span>Hold Space for power · release to throw · Esc cancels</span></div>
     <div class="hint"><span id="hintArrow" data-icon="arrow"></span><span id="hintText">BACKHAND · swipe right</span><span id="hintSub">longer swipe = more power</span></div>
   </div>
 </div>
@@ -89,29 +98,70 @@
 <div id="menu" class="overlay hub">
   <div class="hub-top">
     <div class="hub-brand"><a id="hostHome" class="host-home hidden" href="../"><span data-icon="back"></span><span>Back to <b id="hostName">Huck Yeah</b></span></a><div class="brand"><small id="brandSmall">DISC GOLF CLUB</small>Chains</div></div>
-    <div class="hub-tools"><button class="pcard" id="btnLocker" title="Locker room" aria-label="Locker room"><i class="sw" id="hubSwatch"><span data-icon="jersey"></span></i><div><b id="hubName">You</b><span class="muted">Locker</span></div></button><button id="btnHubSound" class="sound-toggle hub-sound" title="Mute sound" aria-label="Mute sound" aria-pressed="false"><span class="sound-icons"><span class="sound-on" data-icon="sound"></span><span class="sound-off" data-icon="mute"></span></span></button><button id="btnHelp" class="hub-sound" title="Field guide &amp; rules" aria-label="Field guide and rules"><span data-icon="help"></span></button></div>
+    <div class="hub-tools"><button class="pcard" id="btnLocker" title="Locker room" aria-label="Locker room"><i class="sw" id="hubSwatch"><span data-icon="jersey"></span></i><div><b id="hubName">You</b><span class="muted">Locker</span></div></button><button id="btnHubSound" class="sound-toggle hub-sound" title="Mute sound" aria-label="Mute sound" aria-pressed="false"><span class="sound-icons"><span class="sound-on" data-icon="sound"></span><span class="sound-off" data-icon="mute"></span></span></button><button id="btnHelp" class="hub-sound" title="Field guide &amp; rules" aria-label="Field guide and rules"><span data-icon="help"></span></button>
+      <button id="btnBag" class="hub-sound" title="Your bag" aria-label="Your bag: choose your discs"><span data-icon="disc"></span></button>
+    </div>
   </div>
   <!-- One hero (Play), two modes, the course, and the round's options folded away: the sheet stays a title screen, not a form. -->
   <div class="panel stack hub-main">
     <button class="big primary play-cta" id="btnSolo"><span data-icon="play"></span><span class="cta-copy"><strong>Play round</strong><small>Solo · take on the bots</small></span><span class="cta-end" data-icon="arrow"></span></button>
     <div class="row2"><button class="big mode-btn" id="btnLocal"><span data-icon="players"></span><span>Pass &amp; play</span></button><button class="big mode-btn" id="btnOnline"><span data-icon="online"></span><span>Friends</span><b id="matchBadge" class="match-badge hidden" aria-label="Matches waiting on you"></b></button></div>
     <button class="ccard" id="btnCourses"><div class="cmap" id="hubMap"></div><div class="cinfo"><span class="eyebrow">Selected course</span><b id="hubCourse">Pine Hollow</b><span class="muted" id="hubCourseSub"></span></div><span class="chev" data-icon="chevron"></span></button>
-    <details class="round-opts" id="roundOpts"><summary><span data-icon="sliders"></span><span class="ro-title">Round settings</span><span class="ro-sum" id="roundSum"></span><span class="ro-chev" data-icon="chevron"></span></summary>
-    <div class="round-settings">
+    <!-- ui: the round's own two choices stay on the sheet; graphics, turn order and the rest live in Settings (#settings) -->
+    <div class="round-setup" id="roundSetup">
       <div class="f"><span id="holesLabel">Holes</span><div class="seg" id="holesSeg" role="group" aria-labelledby="holesLabel"><button data-v="3">3</button><button data-v="9" class="on">9</button></div></div>
       <div class="f"><span id="botsLabel">Bots</span><div class="seg" id="diffSeg" role="group" aria-labelledby="botsLabel"><button data-v="easy">Easy</button><button data-v="medium" class="on">Medium</button><button data-v="hard">Hard</button></div></div>
-      <div class="f gfx"><span id="graphicsLabel">Graphics</span><div class="seg" id="qualSeg" role="group" aria-labelledby="graphicsLabel"><button data-v="low">Mobile</button><button data-v="high" class="on">Desktop</button></div></div>
-      <div class="f turns"><span id="turnsLabel">Turns</span><div class="seg" id="orderSeg" role="group" aria-labelledby="turnsLabel"><button data-v="away" class="on" title="Farthest from the basket throws next, like a real round">Real order</button><button data-v="through" title="Each player plays out the whole hole, then the next one tees off">All at once</button></div></div>
-    </div></details>
+    </div>
+    <div class="row2 hub-links">
+      <button class="hub-link" id="btnCareer"><span data-icon="trophy"></span><span class="hl-copy"><b>Career</b><small id="hubCareerSub">Stats &amp; badges</small></span></button>
+      <button class="hub-link" id="btnSettings"><span data-icon="sliders"></span><span class="hl-copy"><b>Settings</b><small id="hubSettingsSub">Graphics · units · sound</small></span></button>
+    </div>
   </div>
 </div>
 
-<div id="courses" class="overlay hidden">
-  <div class="panel stack">
-    <div class="eyebrow"><span data-icon="flag"></span>The destinations</div>
-    <h2>Choose a course</h2>
-    <div class="stack" id="courseList"></div>
-    <button id="btnCoursesBack"><span data-icon="back"></span><span>Back</span></button>
+<!-- ui: career (src/career.js): headline numbers, then Stats | Courses | Rounds | Badges -->
+<div id="career" class="overlay sheet hidden">
+  <div class="panel">
+    <div class="sheet-head"><div><div class="eyebrow"><span data-icon="trophy"></span><span id="careerEyebrow">Your card</span></div><h2>Career</h2></div><div class="career-heads" id="careerHeads"></div><button id="btnCareerBack" class="sheet-close"><span data-icon="back"></span><span>Back</span></button></div>
+    <div class="tabs" id="careerTabs" role="tablist" aria-label="Career"><button role="tab" data-tab="stats">Stats</button><button role="tab" data-tab="courses">Courses</button><button role="tab" data-tab="rounds">Rounds</button><button role="tab" data-tab="badges">Badges<i id="careerBadgeCount"></i></button></div>
+    <div class="sheet-body" id="careerBody" role="tabpanel"></div>
+  </div>
+</div>
+
+<!-- ui: settings (src/settings.js). #qualSeg and #orderSeg keep their ids: main.js and tools/capture.mjs drive them -->
+<div id="settings" class="overlay sheet hidden">
+  <div class="panel">
+    <div class="sheet-head"><div><div class="eyebrow"><span data-icon="sliders"></span>Set it up your way</div><h2>Settings</h2></div><button id="btnSettingsBack" class="sheet-close primary"><span data-icon="check"></span><span>Done</span></button></div>
+    <div class="sheet-body set-grid">
+      <section class="set-group" aria-labelledby="setGfx"><h3 id="setGfx">Graphics</h3>
+        <div class="set-row gfx"><span id="graphicsLabel">Quality<small id="qualNote">Easy on battery</small></span><div class="seg" id="qualSeg" role="group" aria-labelledby="graphicsLabel"><button data-v="low">Mobile</button><button data-v="high" class="on">Desktop</button></div></div>
+        <div class="set-row"><span id="unitsLabel">Distances<small>HUD and cards</small></span><div class="seg" id="unitsSeg" role="group" aria-labelledby="unitsLabel"><button data-v="m" class="on">Metres</button><button data-v="ft">Feet</button></div></div>
+      </section>
+      <section class="set-group" aria-labelledby="setAudio"><h3 id="setAudio">Audio</h3>
+        <div class="set-row"><label for="volRange">Volume<small id="volText">100%</small></label><input type="range" id="volRange" min="0" max="100" step="5" value="100"></div>
+        <div class="set-row"><span id="soundLabel">Sound<small>Chains and calls</small></span><div class="seg" id="soundSeg" role="group" aria-labelledby="soundLabel"><button data-v="on" class="on">On</button><button data-v="off">Muted</button></div></div>
+      </section>
+      <section class="set-group" aria-labelledby="setControls"><h3 id="setControls">Controls</h3>
+        <div class="set-row hand"><span id="handLabel">Throwing hand<small id="handNote">Mirrors every throw</small></span><div class="seg" id="handSeg" role="group" aria-labelledby="handLabel"><button data-v="right" class="on">Right</button><button data-v="left">Left</button></div></div>
+        <div class="set-row"><span id="puttLabel">Putting<small>Stroke</small></span><div class="seg" id="puttSeg" role="group" aria-labelledby="puttLabel"><button data-v="auto" class="on">Auto</button><button data-v="push">Push</button><button data-v="spin">Spin</button></div></div>
+        <div class="set-row turns"><span id="turnsLabel">Turns<small id="orderNote">Who's next</small></span><div class="seg" id="orderSeg" role="group" aria-labelledby="turnsLabel"><button data-v="away" class="on" title="Farthest from the basket throws next, like a real round">Real order</button><button data-v="through" title="Each player plays out the whole hole, then the next one tees off">All at once</button></div></div>
+        <div class="set-row"><span>Coach tips<small id="coachNote">First-round tutorial</small></span><button id="btnSetCoach">Replay</button></div>
+      </section>
+      <section class="set-group" aria-labelledby="setAccess"><h3 id="setAccess">Accessibility</h3>
+        <div class="set-row"><span id="motionLabel">Motion<small>Flyovers, confetti</small></span><div class="seg" id="motionSeg" role="group" aria-labelledby="motionLabel"><button data-v="full" class="on">Full</button><button data-v="reduced">Reduced</button></div></div>
+        <div class="set-row"><span id="hudTextLabel">HUD text<small>Plate and tags</small></span><div class="seg" id="hudTextSeg" role="group" aria-labelledby="hudTextLabel"><button data-v="std" class="on">Standard</button><button data-v="large">Large</button></div></div>
+      </section>
+      <section class="set-group set-data" aria-labelledby="setData"><h3 id="setData">Data</h3>
+        <div class="set-row"><span>Career stats<small id="dataNote">Kept on this device only</small></span><span class="set-confirm"><button id="btnResetStats">Reset stats</button><button id="btnResetNo" class="hidden">Keep</button><button id="btnResetYes" class="hidden danger">Erase</button></span></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="courses" class="overlay sheet hidden">
+  <div class="panel">
+    <div class="sheet-head"><div><div class="eyebrow"><span data-icon="flag"></span>The destinations</div><h2>Choose a course</h2></div><button id="btnCoursesBack" class="sheet-close"><span data-icon="back"></span><span>Back</span></button></div>
+    <div class="sheet-body course-grid" id="courseList"></div>
   </div>
 </div>
 
@@ -123,6 +173,15 @@
     <label class="f">Name<input id="avName" maxlength="14" placeholder="Your name"></label>
     <div id="avOpts" class="stack"></div>
     <button class="big primary" id="btnLockerDone"><span data-icon="check"></span><span>Ready to play</span></button>
+  </div>
+</div>
+
+<!-- play: the bag (src/play-ui.js openBag fills #bagList from physics.js DISCS) -->
+<div id="bag" class="overlay hidden">
+  <div class="panel stack">
+    <div class="bag-head"><div><div class="eyebrow"><span data-icon="disc"></span>Eight slots</div><h2>Your bag <span id="bagCount">8/8</span></h2></div><button class="primary" id="btnBagDone"><span data-icon="check"></span><span>Done</span></button></div>
+    <p id="bagNote" class="muted" role="status"></p>
+    <div id="bagList"></div>
   </div>
 </div>
 
@@ -222,12 +281,15 @@
 
 <div id="score" class="overlay hidden">
   <div class="panel stack">
-    <div class="eyebrow"><span data-icon="trophy"></span>Round report</div>
+    <!-- ui: the folder tab is three now (src/career.js report): the card, this round's stat lines, its highlights -->
+    <div class="score-tabs"><div class="eyebrow"><span data-icon="trophy"></span>Round report</div><div class="tabs hidden" id="scoreTabs" role="tablist" aria-label="Round report"><button role="tab" data-tab="card" class="on">Scorecard</button><button role="tab" data-tab="stats">Stats</button><button role="tab" data-tab="high">Highlights<i id="scoreNew"></i></button></div></div>
     <h2 id="scoreTitle">Scorecard</h2>
     <div class="score-body">
       <div id="scoreBest" class="muted hidden"></div>
       <div id="scoreStand"></div>
       <div class="score-grid"><table id="scoreTable"></table></div>
+      <div class="score-pane" id="scoreStats" role="tabpanel"></div>
+      <div class="score-pane" id="scoreHigh" role="tabpanel"></div>
       <div class="row score-actions"><button id="btnScoreMenu"><span data-icon="menu"></span><span>Menu</span></button><button class="primary" id="btnScoreNext" style="flex:1">Next hole</button></div>
       <div id="scoreWait" class="muted hidden">Waiting for the host…</div>
     </div>

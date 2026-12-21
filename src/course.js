@@ -9,6 +9,10 @@ import { modelParts, addModel } from './models.js';
 import { windMaterial, windTime, toonMaterial, paintDetail, terrainSplat } from './materials.js';
 import { dressCourse, BED } from './props.js';
 import { grassCarpet } from './grass.js';
+import { ring, hasHazards, rule } from './hazards.js';
+import { buildHazardProps } from './hazard-props.js';
+import { buildWater } from './water.js';
+import { partitionStaticMesh } from './static-chunks.js';
 
 export const W = 520, H = 400;          // terrain extent (x: ±260, z: ±200)
 
@@ -18,21 +22,34 @@ export const W = 520, H = 400;          // terrain extent (x: ±260, z: ±200)
 // fairway (every course's hole 1 runs toward +z, azimuth 0; positive azimuth is screen-left from the tee, away from the
 // athlete), see the sky section; sky = [cloud coverage threshold, cloud scale, zenith colour, low-sky blue];
 // fog = [haze colour, exponential density per metre beyond 12 m]; hemi = [sky fill, ground bounce].
+// sig = { hole index: an authored signature hole } in place of that hole's procedural one (layoutHoles reads the fields).
+// Each is drawn from a real hole, scaled to this game's throws (a full-power driver flies ~106 m on the flat, ~124 m off a
+// 16 m drop, so real lengths come down by about a third) and renamed. Positions are hole-local [metres right of the line of
+// play, metres along it from the tee]. The third hole of every course is one, so a three-hole round always plays it; holes
+// one and two keep their procedural layout to the metre (and with it the tee frames the art passes were tuned on).
 export const COURSES = [
   { id: 'pine', name: 'Pine Hollow', tag: 'Wooded · tight fairways', blurb: 'Nine holes cut through pines and oaks. Guardian trees, two doglegs, water on 3, 6 and 9.', seed: 7,
     len: [85, 108, 76, 128, 96, 68, 122, 90, 104], dog: { 1: -1, 3: 1, 6: -1 }, ponds: { 2: 'front', 5: 'right', 8: 'carry' },
+    // after Maple Hill 4 (75 m par 3: a mando past a marked tree, water long of the basket) and Winthrop's double mandos, which make a short hole play like a tunnel
+    sig: { 2: { name: 'The Keyhole', note: 'Mando gate · water long', len: 82, par: 3, tight: .6, mandos: [{ at: [-3.5, 32], side: 'right' }, { at: [3.5, 32], side: 'left' }], dropZone: [0, 38], ponds: [{ at: [3, 101], r: [13, 8] }] } },
     hills: 1, trees: 1, pine: 0.5, fairwayW: 1, wind: 1, grass: ['#689a3c', '#588a38', '#446f33', '#e3cf9a'], leafHue: 0.29,
     sun: [24, 38, 12, 10, 5.6], sky: [.52, 1.2, '#3a7cd4', '#8fbdea'], sunColor: '#ffe4cc', fog: ['#bdd3e8', .0045], hemi: ['#a5c6ee', '#e8d0a0'], water: '#2d6f95' },
   { id: 'meadow', name: 'Cedar Meadows', tag: 'Open · long · windy', blurb: 'Big rolling meadow holes at golden hour, woods all round. Open fairways, a lot of wind, drivers all day.', seed: 23,
     len: [112, 138, 96, 165, 121, 88, 150, 104, 132], dog: { 3: 1, 6: 1 }, ponds: { 4: 'right' },
+    // after Winthrop 17 (76 m par 3, downhill and wide open, a roped island green: tour pros average 3.68 on it because a miss is the drop zone)
+    sig: { 2: { name: 'Castaway', note: 'Island green · drop zone', len: 68, par: 3, island: 10, dropZone: [-15, 47], land: [[0, -8, 5, 42, 46]] } },
     hills: 1.7, trees: 0.3, woods: 1, pine: 0.15, fairwayW: 1.6, wind: 1.8, grass: ['#74a03e', '#65933a', '#4f7434', '#e6d29c'], leafHue: 0.265,
     sun: [24, 42, 10, 22, 3.8], sky: [.48, 1.1, '#4a82cc', '#b4cbe4'], sunColor: '#ffdcae', fog: ['#d3d9df', .0042], hemi: ['#b2c7e6', '#6e6a3a'], water: '#4a7f8f' },
   { id: 'lake', name: 'Lakeshore Links', tag: 'Water on five holes', blurb: 'Morning light off the lake. Carries, wraps and island greens; every pond is out of bounds.', seed: 41,
     len: [92, 118, 80, 134, 100, 74, 126, 96, 110], dog: { 2: 1, 5: -1, 7: 1 }, ponds: { 0: 'right', 2: 'front', 4: 'carry', 6: 'right', 8: 'front' },
+    // after Maple Hill 8 (111 m par 3: any tee shot not safe on the island goes to the drop zone) and Emporia 16's true island in a pond (18 x 12 m there; 22 m across here, where a disc skips further than it flies short)
+    sig: { 2: { name: 'Skipping Stone', note: 'Island in the pond · drop zone', len: 80, par: 3, island: 11, ponds: [{ at: [0, 80], r: [20, 19] }], dropZone: [-5, 53.5], land: [] } },
     hills: 0.8, trees: 0.7, pine: 0.35, fairwayW: 1.2, wind: 1.2, grass: ['#629c3f', '#528b3b', '#407236', '#ecd8a6'], leafHue: 0.3,
     sun: [31, 40, 11, 26, 4.4], sky: [.56, 1.35, '#3b80d6', '#a6cbee'], sunColor: '#fff2e0', fog: ['#c2d8ea', .0052], hemi: ['#a9caf0', '#4f6a42'], water: '#2a7fa8' },
   { id: 'bluff', name: 'Gull Point Bluffs', tag: 'Coastal · exposed · gusty', blurb: 'Headland links above the surf. Nothing stops the wind up here: read the socks, throw low into it and ride it home.', seed: 59,
     len: [98, 124, 88, 142, 110, 80, 156, 96, 118], dog: { 1: 1, 4: -1, 7: 1 }, ponds: { 2: 'right', 5: 'carry', 8: 'front' },
+    // after DeLaveaga 27 "Top of the World" (183 m with a 30 m drop, reachable only because of the drop); the roped edge behind the green is the headland's own
+    sig: { 2: { name: "Crow's Nest", note: '16 m drop · OB long', len: 126, par: 3, land: [[0, -6, 19.5, 34, 50]], ob: [[[-24, 131], [-12, 135.5], [0, 137], [12, 135.5], [24, 131], [28, 152], [-28, 152]]] } },
     hills: 2.1, trees: 0.22, woods: 1, pine: 0.7, fairwayW: 1.4, wind: 2.8, grass: ['#7fa144', '#709540', '#577a3c', '#e0d2a4'], leafHue: 0.25,
     sun: [40, 44, 12, 24, 3.6], sky: [.45, 1.2, '#3576d0', '#a2c6ea'], sunColor: '#fff4e4', fog: ['#c6d8e6', .004], hemi: ['#a8c8ee', '#6a7446'], water: '#3f8fb0' },
 ];
@@ -95,12 +112,24 @@ export function textTexture(lines, { w = 512, h = 256, bg = '#f3efe4', fg = '#1a
 
 // ---------- hole layout ----------
 function layoutHoles(rng, def) {
-  const LEN = def.len, DOG = def.dog, PONDS = def.ponds;
+  const LEN = def.len, DOG = def.dog, PONDS = def.ponds, SIG = def.sig || {};
   const holes = []; let z = -150;
   for (let i = 0; i < LEN.length; i++) {
-    const len = LEN[i], x = -200 + i * 50 + (rng() - 0.5) * 10;
-    let dir = z + len <= 160 ? 1 : -1; if (i === 0) dir = 1;
-    const tee = [x, z], basket = [x + (rng() - 0.5) * 6, z + dir * len];
+    const A = SIG[i], len = A ? A.len : LEN[i], x = -200 + i * 50 + (rng() - 0.5) * 10;
+    if (A?.z != null) z = A.z;   // an authored hole may name its own tee line (a par 5 needs the whole column)
+    let dir = A?.dir || (z + len <= 160 ? 1 : -1); if (i === 0) dir = 1;
+    const jitter = (rng() - 0.5) * 6, tee = [x, z], basket = [x + (A ? 0 : jitter), z + dir * len];   // the jitter is drawn either way: the holes after an authored one keep their columns
+    if (A) {   // an authored hole: hole-local [right of play, along] to world (holes run along z, so right of play is -dir in x)
+      const at = ([l, a]) => [x - dir * l, z + dir * a];
+      const h = { idx: i, tee, basket, len, par: A.par, dir, way: [tee, ...(A.way || []).map(at), basket], ponds: (A.ponds || []).map(p => { const c = at(p.at); return { x: c[0], z: c[1], rx: p.r[0], rz: p.r[1] }; }), pondKind: null, name: A.name, note: A.note };
+      if (A.land) h.land = A.land;       // its own landforms [right, along, height, radius across, radius along] instead of the stock ridge and hollow
+      if (A.tight) h.tight = A.tight;    // the woods close in to this share of a fairway's width, both sides
+      if (A.ob) h.ob = A.ob.map(poly => poly.map(at));
+      if (A.island) h.island = ring(basket[0], basket[1], A.island);
+      if (A.mandos) h.mandos = A.mandos.map(m => { const c = at(m.at); return { x: c[0], z: c[1], side: m.side }; });
+      if (A.dropZone) h.dropZone = at(A.dropZone);
+      holes.push(h); z = basket[1] + dir * 6; continue;
+    }
     const way = [tee];
     if (DOG[i]) way.push([x + DOG[i] * 16, z + dir * len * 0.55]);
     way.push(basket);
@@ -147,20 +176,21 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // lies, normals, pond levels and disc collisions. This is real course elevation.
   const landforms = holes.map(h => {
     const dx=h.basket[0]-h.tee[0], dz=h.basket[1]-h.tee[1], length=Math.hypot(dx,dz);
-    return { x:h.tee[0],z:h.tee[1],dx:dx/length,dz:dz/length,length,side:h.idx%2?-1:1 };
+    return { x:h.tee[0],z:h.tee[1],dx:dx/length,dz:dz/length,length,side:h.idx%2?-1:1,land:h.land };
   });
   const landformGain=def.id==='meadow'?1.1:def.id==='lake'?.75:1;
   const baseH = (x, z) => {
-    let relief=0;
+    let relief=0,lift=0;
     for(const f of landforms) {
-      const px=x-f.x,pz=z-f.z,along=px*f.dx+pz*f.dz,across=-px*f.dz+pz*f.dx;
+      const px=x-f.x,pz=z-f.z,along=px*f.dx+pz*f.dz,across=-px*f.dz+pz*f.dx;   // across: metres right of the line of play
+      if(f.land){for(const [l,a,hgt,rl,ra] of f.land)lift+=hgt*Math.exp(-(((across-l)/rl)**2+((along-a)/ra)**2));continue;}   // an authored hole's own hills, in metres as written (no course gain)
       const ridge=((along-f.length*.79)/(f.length*.32))**2+((across-f.side*7)/30)**2;
       const hollow=((along-f.length*.27)/(f.length*.23))**2+(across/25)**2;
       const shoulder=((along-f.length*.55)/(f.length*.29))**2+((across-f.side*15)/13)**2;
       const swale=((along-f.length*.61)/(f.length*.29))**2+((across+f.side*12)/10)**2;
       relief+=6.4*Math.exp(-ridge)-1.8*Math.exp(-hollow)+3.8*Math.exp(-shoulder)-2.3*Math.exp(-swale);
     }
-    return relief*landformGain+def.hills*(2.2*noise(x/70+100,z/70+100)+.9*noise(x/24+50,z/24+50)+3.5*noise(x/230+7,z/230+7)-3.3);
+    return relief*landformGain+lift+def.hills*(2.2*noise(x/70+100,z/70+100)+.9*noise(x/24+50,z/24+50)+3.5*noise(x/230+7,z/230+7)-3.3);
   };
   for (const p of ponds) p.level = baseH(p.x, p.z) - 0.3;
   // The level comes from the pond's centre, so on a slope its downhill bank fell away up to ~6 m below the water: the sheet floated over
@@ -168,6 +198,9 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // now built up to just above the waterline, like a dam, and only the drawn sheet counts as water.
   const WATER_R = 1.25, WATER_E = WATER_R ** 2;
   const flats = holes.flatMap(h => [h.tee, h.basket]).map(p => ({ x: p[0], z: p[1], h: baseH(p[0], p[1]) }));
+  // An island green is a level table out to its rope, with a bank beyond it: on a hillside a terrace, in a pond the island itself
+  // (laid over the pond's dug bed at the undug height, so the table stands 0.3 m proud of the water). r: the island's radius.
+  const isles = holes.filter(h => h.island).map(h => ({ x: h.basket[0], z: h.basket[1], h: baseH(h.basket[0], h.basket[1]), r: Math.hypot(h.island[0][0] - h.basket[0], h.island[0][1] - h.basket[1]) }));
   const height = (x, z) => {
     let h = baseH(x, z);
     for (const p of ponds) {
@@ -176,6 +209,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
       if (e > WATER_E && e < 3.2) h = Math.max(h, lerp(p.level + .15, h, smooth(WATER_E, 3.2, e)));
     }
     for (const f of flats) { const d = Math.hypot(x - f.x, z - f.z); if (d < 7) h = lerp(f.h, h, smooth(2.5, 7, d)); }
+    for (const f of isles) { const d = Math.hypot(x - f.x, z - f.z); if (d < f.r + 3.5) h = lerp(f.h, h, smooth(f.r - .5, f.r + 3.5, d)); }
     return h;
   };
   const normal = (x, z) => {
@@ -211,7 +245,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // Each colour is a zone's mean albedo: the photo tiles are divided by their means in the shader, so these are what
   // the turf averages to. Mown fairway lightest, rough, then deep rough away from the line and in damp hollows.
   const grassNormal = texture('grass_normal', { repeat: [480, 368], srgb: false });
-  const cFair = new THREE.Color(def.grass[0]), cRough = new THREE.Color(def.grass[1]), cDark = new THREE.Color(def.grass[2]), cSand = new THREE.Color(def.grass[3]), tmp = new THREE.Color();
+  const cFair = new THREE.Color(def.grass[0]), cRough = new THREE.Color(def.grass[1]), cDark = new THREE.Color(def.grass[2]), cSand = new THREE.Color(def.grass[3]), cMud = new THREE.Color('#4b3f2e'), tmp = new THREE.Color();
   const cCollar = cRough.clone().lerp(cDark, .5);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), y = height(x, z); pos.setY(i, y);
@@ -250,7 +284,8 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
       splats[i * 4] = Math.max(wear, soilMask * .45, (1 - smooth(.4, 1.3, Math.hypot(u - 2.4, v + 2.6))) * .7, smooth(.62, .8, dry) * .5 * (1 - smooth(5, 14, Math.hypot(tx, tz))));
       tmp.multiplyScalar(1 - smooth(.2, .9, wear) * .12);   // trodden turf at the apron's edge
     }
-    for (const p of ponds) { const e = ((x - p.x) / p.rx) ** 2 + ((z - p.z) / p.rz) ** 2; if (e < 2.2) tmp.lerp(cSand, smooth(2.2, 1.1, e) * 0.7); splats[i * 4 + 1] = Math.max(splats[i * 4 + 1], smooth(2.2, 1.25, e)); }
+    const beach = isles.reduce((m, f) => Math.min(m, smooth(f.r - 2, f.r + .5, Math.hypot(x - f.x, z - f.z))), 1);   // an island green in a pond keeps its turf: the pond's sand stops at its bank
+    for (const p of ponds) { const e = ((x - p.x) / p.rx) ** 2 + ((z - p.z) / p.rz) ** 2; if (e < 2.4) { const bank = smooth(p.level + 1, p.level + .22, y) * smooth(2.4, 1.9, e) * beach; tmp.lerp(cSand, bank * .6).lerp(cMud, smooth(p.level + .5, p.level + .06, y) * smooth(2.4, 1.7, e) * .85); const wet = smooth(p.level + .32, p.level + .04, y) * smooth(2.4, 1.7, e); splats[i * 4 + 1] = Math.max(splats[i * 4 + 1], bank * (1 - wet)); splats[i * 4 + 2] = Math.max(splats[i * 4 + 2], wet * .9); } }   // turf runs down the bank to a sandy lip a metre over the water (it was a sand apron out to 1.5 radii), going to dark wet silt at the waterline (water.js tints the shallows over it)
     colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3)); geo.computeVertexNormals();
@@ -262,7 +297,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // Lite drops the blade normal map: the turf photo already carries the grain, and the fetch buys back the splat cost.
   const pin = { value: new THREE.Vector4(0, 0, 1.5, 0) };   // the hole in play's pin (x, z): gapHole below, aimed by setHole(); the ground and the carpet fray the putting circle round it
   const terrain = new THREE.Mesh(geo, terrainSplat(toonMaterial({ vertexColors: true, normalMap: quality === 'low' ? null : grassNormal, normalScale: new THREE.Vector2(.5, .5), roughness: .95 }), geo, { splat: splats, turf, pads, pin, lite: quality === 'low' }));
-  terrain.receiveShadow = true; group.add(terrain);
+  terrain.receiveShadow = true; terrain.name = 'terrain'; group.add(...partitionStaticMesh(terrain));
 
   // Non-playable distant hills break the horizon into broad asymmetric layers. Their
   // inner edge is outside every in-bounds point; the playable height field is untouched.
@@ -293,7 +328,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   const kindOf = (x, z, pine) => pine ? (noise(x / 55 + 300, z / 55 + 300) > .62 ? 'scots' : 'spruce') : (noise(x / 45 + 200, z / 45 + 200) > .47 ? 'birch' : 'broad');
   const stand = (x, z) => {   // where a tree may stand: off the fairway, out of each tee's clearing, ponds and pads
     const fi = fairwayInfo(holes, x, z);
-    const halfW = (7.5 + noise(x / 30, z / 30) * 5) * def.fairwayW;
+    const tight = fi.hole.tight || 1, halfW = (7.5 + noise(x / 30, z / 30) * 5) * def.fairwayW * tight;   // tight: an authored tunnel hole's woods stand closer (and keep both sides, below)
     let skip = fi.d < halfW;
     const route=fi.hole, routeDx=route.basket[0]-route.tee[0], routeDz=route.basket[1]-route.tee[1];
     const side=((x-route.tee[0])*-routeDz+(z-route.tee[1])*routeDx)/Math.hypot(routeDx,routeDz);
@@ -301,7 +336,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
     // guardian grove; trees and their collision records are generated together below.
     const openSide=route.idx%2?-1:1;
     const clearing=smooth(.78,.51,fi.t)*smooth(halfW+28,halfW+4,fi.d);
-    if(side*openSide>0 && clearing>.22) skip=true;
+    if(side*openSide>0 && clearing>.22 && tight===1) skip=true;
     if(fi.t<.16 && fi.d<halfW+15) skip=true;
     for (const p of ponds) if (((x - p.x) / p.rx) ** 2 + ((z - p.z) / p.rz) ** 2 < 1.9) skip = true;
     for (const f of flats) if (Math.hypot(x - f.x, z - f.z) < 7) skip = true;
@@ -313,10 +348,11 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
   // wide: an open-side or clearing stand tree varies twice as much, no taller or stouter than the most (w6: the pines behind
   // the arch read as cloned straight poles of one girth); the rest keep the narrow range
   // Conifers' height varies +-17% more on a finer hash, so neighbours along the skyline differ (r3 trees: 'pine silhouettes along the skyline repeat identically').
+  const BENT = def.id === 'bluff' ? .3 : 0;   // Gull Point Bluffs: wind-bent trees, all leaning the same way off the sea (0-17°, 8° on average)
   const plant = (x, z, s, rot, kind, pine, wide = 0) => {
     const con = kind === 'spruce' || kind === 'scots', deep = con ? smooth(25, 40, fairwayInfo(holes, x, z).d) : 0;   // deep woods, 25-40 m+ off any fairway (r5 trees: 'the pine silhouettes along the top edge repeat the same thin spike'): a conifer there may stand up to 25% taller or shorter and 30% broader or slimmer on its own hash, so the skyline mixes squat, broad crowns with tall spires; play never comes near them, so the records barely matter
     const y = height(x, z), D = DIMS[kind], sy = (1.08 - (1 - noise(x * .53 + 17, z * .53 + 23)) * (wide ? .3 : .16) - (con ? (noise(x * 1.37 + 71, z * 1.37 + 3) - .5) * .34 : 0)) * (1 + (noise(x * .83 + 3, z * .83 + 77) - .5) * .5 * deep), g = (1.2 - (1 - noise(x * .47 + 61, z * .47 + 19)) * (wide ? .55 : .36)) * (1 + (noise(x * .91 + 51, z * .91 + 9) - .5) * .6 * deep), lean = wide ? .22 : .12;
-    (pine ? pineSpots : decSpots).push({ x, y, z, s, rot, kind, variant: kind + Math.min(VARIANTS[kind] - 1, Math.floor(noise(x * .37 + 13, z * .37 + 5) * VARIANTS[kind])), tx: (noise(x * .61 + 41, z * .61 + 7) - .5) * lean, tz: (noise(x * .61 + 3, z * .61 + 29) - .5) * lean, sy, g });
+    (pine ? pineSpots : decSpots).push({ x, y, z, s, rot, kind, variant: kind + Math.min(VARIANTS[kind] - 1, Math.floor(noise(x * .37 + 13, z * .37 + 5) * VARIANTS[kind])), tx: (noise(x * .61 + 41, z * .61 + 7) - .5) * lean - BENT * Math.sin(rot) * Math.cos(rot), tz: (noise(x * .61 + 3, z * .61 + 29) - .5) * lean + BENT * Math.cos(rot), sy, g });   // BENT: the tip goes BENT x cos²(rot) of its height toward -x, never the other way
     const t = { x, y, z, r: D[0] * s * g, h: D[1] * s * sy, fy: D[2] * s * sy, fr: D[3] * s * (g + sy) / 2 }; trees.push(t); return t;
   };
   for (let gx = -W / 2 + 8; gx < W / 2 - 8; gx += 5) for (let gz = -H / 2 + 8; gz < H / 2 - 8; gz += 5) {
@@ -324,7 +360,7 @@ export function buildCourse(scene, renderer, { course: def = COURSES[0], quality
     const { fi, halfW, side, openSide, skip } = stand(x, z);
     const edge = Math.min(W / 2 - Math.abs(x), H / 2 - Math.abs(z));
     const grove=.12+1.35*smooth(.32,.70,noise(x/21+3,z/21+11));
-    const prob = edge < 25 ? 0.85 : (fi.d < halfW + 8 ? 0.14 : 0.62) * def.trees * grove;
+    const prob = edge < 25 ? 0.85 : (fi.d < halfW + 8 ? (fi.hole.tight ? 0.45 : 0.14) : 0.62) * def.trees * grove;   // a tunnel hole's walls are woods, not the usual thinned edge
     if (!skip && rng() < prob) {
       const s = 0.8 + rng() * 0.55, guardian=side*openSide<0 && fi.t>.18 && fi.t<.52 && fi.d<halfW+12, pine = !guardian && noise(x / 90 + 500, z / 90 + 500) > 1 - def.pine;
       const rot = rng() * Math.PI * 2; plant(x, z, s, rot, kindOf(x, z, pine), pine);
@@ -848,9 +884,25 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
   // retracts into the stem (the stubs reach .65 m at most and stay; bushes keep every branch: limbCut -1), as do its limbs within
   // ~4.5 m of the lens anywhere and its stubs within ~3 m (the chase camera crosses crowns, where the cards round a limb turn
   // edge-on). Leaves within ~1.3 m of the lens dissolve in a screen-door dither, so a crown the camera brushes is never a wall.
+  // Packed sightline in camera space. Only nearby leaves between the camera
+  // and the current subject dissolve. Shadow casters and collisions stay intact.
+  const sight = { value: new THREE.Vector4() }, sightOffset = new THREE.Vector3(), inverseEye = new THREE.Quaternion();
   const nearClip = (mat, limbCut = null) => { const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey; mat.onBeforeCompile = s => { prev.call(mat, s);
     if (limbCut) {   // wood: limbs retract into the stem in the vertex shader (a discard here would cost an iPhone's hidden-surface removal on every near trunk)
       s.uniforms.limbCut = limbCut;
+      // A nearby bush should not leave bare rods over the disc when its leaves
+      // recede. Shrink each sprig as a unit, keeping full tree trunks solid.
+      if (limbCut.value < 0) {
+        s.uniforms.sight = sight;
+        s.vertexShader = 'uniform vec4 sight;\n' + s.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          #ifdef USE_INSTANCING
+          vec3 shrub = -(modelViewMatrix * instanceMatrix * vec4(0., .7, 0., 1.)).xyz;
+          if (sight.w > 0. && shrub.z < 12.) {
+            float along = clamp(dot(shrub, sight.xyz), 0., sight.w);
+            transformed *= smoothstep(.95, 1.85, length(shrub - sight.xyz * along));
+          }
+          #endif`);
+      }
       s.vertexShader = 'uniform float limbCut;\n' + s.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
         #if defined( USE_MAP ) && defined( USE_INSTANCING )
         vMapUv += fract(instanceMatrix[3].xz * vec2(.173, .291) + instanceMatrix[3].zx * vec2(.117, .059));   // each stem its own stretch of the bark tile: every birch in a stand had its marks at the same heights, rows of dashes across the stand
@@ -860,9 +912,22 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
           float keep = r > .75 ? (position.y < limbCut ? 0. : smoothstep(3.5, 5.5, eye)) : r > .55 && position.y > 1.5 ? smoothstep(2.5, 4., eye) : 1.;
           if (keep < 1.) transformed.xz = mix(position.xz * (.1 / max(r, .1)), transformed.xz, keep); }
         #endif`);
-    } else s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-      if (length(vViewPosition) < mix(.5, 1.3, fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584)))))) discard;`); };   // leaves: they cut out already
-    mat.customProgramCacheKey = () => prevKey.call(mat) + (limbCut ? '|limbs' : '|nearClip'); return mat; };
+    } else {
+      s.uniforms.sight = sight;
+      // Run after both the custom CROWN coverage and the standard alpha test.
+      // Injecting into alphatest_fragment only affects the non-CROWN branch.
+      s.fragmentShader = 'uniform vec4 sight;\n' + s.fragmentShader.replace('#include <alphahash_fragment>', `#include <alphahash_fragment>
+        if (vViewPosition.z < 12.) {
+          float grain = fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.06711, .00584))));
+          float along = clamp(dot(vViewPosition, sight.xyz), 0., sight.w);
+          vec3 offset = vViewPosition - sight.xyz * along;
+          float radius = mix(.38, 1.04, smoothstep(0., 2.2, along));
+          if (length(vViewPosition) < mix(.5, 1.45, grain) ||
+              (sight.w > 0. && dot(offset, offset) < radius * radius * mix(.6, 1.65, grain))) discard;
+        }`);
+    }
+  };
+    mat.customProgramCacheKey = () => prevKey.call(mat) + (limbCut ? (limbCut.value < 0 ? '|sprig' : '|limbs') : '|nearClip'); return mat; };
   const TREE_LIMBS = { value: 4.2 }, BUSH_LIMBS = { value: -1 };
   const wood = (map, limbs) => map && nearClip(near3d(canopy(windMaterial(toonMaterial({ map, vertexColors: true, roughness: .92 }), windClock), false)), limbs);
   const birchBark = texture('bark_birch', { repeat: [1, .5] });   // the tile spans 5 m (tools/build-birch-bark.py): at 2.5 m a stem repeated the same marks three times, evenly spaced black dashes ("barcodes", gauntlet r3 trees 0/4)
@@ -964,19 +1029,11 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
   // Fine crossed-alpha grass is deliberately retired in both modes.
 
   // --- water ---
-  // Opaque candy-blue water and broad white ripple marks avoid reflected-sky noise.
+  // The sheets are built by water.js once the ground is final (below, after the tufts). Here the page's one random stream
+  // advances by what the old toon sheets drew (two materials; a disc, three ripple rings and their meshes per pond), so
+  // every later random (idle pose, bot aim) stays where it was.
   const waterNormal = texture('water_normal', { repeat: [5, 5], srgb: false });
-  const waterMat = waterNormal ? toonMaterial({ color: def.water, roughness: .12, metalness: .05, transparent: true, opacity: .9, normalMap: waterNormal, normalScale: new THREE.Vector2(.35, .35) }) : paintDetail(toonMaterial({ color: '#46cbe7' }), 'water');
-  const rippleMat = new THREE.MeshBasicMaterial({ color: '#d9fbff', transparent: true, opacity: .65, depthWrite: false });
-  for (const p of ponds) {
-    const wm = new THREE.Mesh(new THREE.CircleGeometry(1, 56), waterMat);
-    wm.rotation.x = -Math.PI / 2; wm.scale.set(p.rx * WATER_R, p.rz * WATER_R, 1); wm.position.set(p.x, p.level, p.z); group.add(wm);
-    for (let i = 0; i < 3; i++) {
-      const ripple = new THREE.Mesh(new THREE.RingGeometry(1.9 + i * .2, 1.96 + i * .2, 28, 1, .2, 1.8), rippleMat);
-      ripple.rotation.x = -Math.PI / 2; ripple.scale.set(1.6, .6, 1);
-      ripple.position.set(p.x - 3 + i * 3, p.level + .025, p.z - 3 + i * 2); group.add(ripple);
-    }
-  }
+  for (let i = 4 * (2 + 8 * ponds.length); i > 0; i--) Math.random();
 
   // --- tee pads, signs, baskets ---
   // props.js merges every tee mat, sign, basket and the tournament dressing into four meshes for the whole course. The
@@ -985,6 +1042,7 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
   // flight corridor on any course. The one prop in play, hole 1's event arch, hands its legs and beam to the flight
   // model as capsules.
   const dressing = dressCourse({ holes, height, trees: trees.filter(t => !t.edge), bushes, def, quality, corridor: (x, z) => (7.5 + noise(x / 30, z / 30) * 5) * def.fairwayW });
+  dressing.meshes = dressing.meshes.flatMap(mesh => partitionStaticMesh(mesh));
   group.add(...dressing.meshes);
   { // the woods shrubs, clear of every prop (its colliders and the camera's tent canopies, each a capsule; distance in plan to its axis): 3D within treeNear on Full, cards beyond (and everywhere on Lite)
     const props = [...dressing.capsules, ...(dressing.camCapsules || [])], off = (s, c) => { const ax = c.b[0] - c.a[0], az = c.b[2] - c.a[2], L = ax * ax + az * az, t = L ? clamp(((s.x - c.a[0]) * ax + (s.z - c.a[2]) * az) / L, 0, 1) : 0; return Math.hypot(s.x - c.a[0] - ax * t, s.z - c.a[2] - az * t) - c.r; };
@@ -1058,10 +1116,11 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
       const ax = Math.abs(at4(turf, 2, x, z)), sx = at4(splats, 0, x, z);
       return Math.max(smooth(.25, .5, at4(turf, 3, x, z)) * smooth(.4, .52, ax) * (1 - smooth(.62, .85, ax)), smooth(.1, .28, sx) * (1 - smooth(.38, .55, sx)));   // the trail's 1 m strip, the apron and worn earth
     };
-    const tee = [], teeStarts = [], rim = [], rimStarts = []; let spots = tee;   // two meshes a hole: the tee's are culled behind the putt lens
+    const tee = [], teeStarts = [], rim = [], rimStarts = [], reeds = [], reedStarts = [], rrng = makeRng(seed + 1571); let spots = tee;   // two meshes a hole: the tee's are culled behind the putt lens
     // Each clump its own lean (to ~17 degrees), squat-and-wide to tall-and-narrow, and its own green: olive-yellow, lawn or a dark
     // blue-green, so no two read as one card stamped down (r3 ground: "repeated identical billboard cards").
-    const add = (x, z, s, dry) => { const wd = .7 + trng() * .6, ht = (.65 + trng() * .7) / Math.sqrt(wd), hue = trng(), v = .82 + trng() * .3;
+    const gold = def.id === 'bluff';   // Gull Point: dry golden grass, two clumps in three (hashed from the spot: no draw from the tufts' stream)
+    const add = (x, z, s, dry) => { if (gold && noise(x * 3.1 + 7, z * 3.1 + 3) < .6) dry = true; const wd = .7 + trng() * .6, ht = (.65 + trng() * .7) / Math.sqrt(wd), hue = trng(), v = .82 + trng() * .3;
       spots.push({ m: lay(x, meshY(x, z) - .02, z, trng() * 6.3, (trng() - .5) * .6, (trng() - .5) * .6, s * wd * (.9 + trng() * .2), s * ht, s * wd * (.9 + trng() * .2)),
         c: dry ? col.setRGB(1.05 + trng() * .2, .85 + trng() * .1, .5).clone() : (hue < .3 ? col.setRGB(1.12 * v, 1.04 * v, .66 * v) : hue < .55 ? col.setRGB(.72 * v, .86 * v, .78 * v) : col.setRGB(v, v, .92 * v)).clone() }); };   // a third of the fringe gone to seed, straw-olive
     // Grass the mower cannot reach at a trunk's foot (build-vs-build critics, trees: "trunks stuck into a lawn", "add irregular
@@ -1103,8 +1162,19 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
           for (let j = 3 + trng() * 7 | 0; j > 0; j--) { const b = trng() * 6.283, d = Math.sqrt(trng()) * (.1 + big * 1.1); add(x + Math.cos(b) * d, z + Math.sin(b) * d, big * (.4 + trng() * .7), dry && trng() < .7); } }
       }
       for (const t of trees) if (Math.hypot(t.x - h.basket[0], t.z - h.basket[1]) < 20) foot(t);   // and round the pin, in front of the putt lens
+      // Reeds and rushes at the waterline of this hole's ponds (research notes: "reeds and tall grasses on some edges"): the
+      // same blade clump stood 0.7-1.9 m tall and drawn narrow, in drifts a slow noise gathers along about half of the shore,
+      // from 60 cm up the bank to the first 25 cm of water; a third gone to straw. Their own stream (rrng) and their own mesh
+      // per hole, so the tee and rim sets keep their layout and their culling.
+      reedStarts.push(reeds.length);
+      for (const p of h.ponds) for (let k = 0; k < 7000; k++) {
+        const a = rrng() * 6.283, r = .55 + rrng() * .8, x = p.x + Math.cos(a) * r * p.rx, z = p.z + Math.sin(a) * r * p.rz, d = p.level - meshY(x, z), pick = rrng(), tall = rrng(), hue = rrng(), yaw = rrng() * 6.3;
+        if (d < -.6 || d > .25 || pick > smooth(.5, .68, noise(x / 6 + 211, z / 6 + 97)) * (1 - .6 * smooth(-.15, -.6, d))) continue;
+        const ht = .6 + tall * tall * 1.1, wd = .22 + hue * .2, v = .5 + hue * .3;
+        reeds.push({ m: lay(x, Math.min(meshY(x, z), p.level) - .05, z, yaw, (tall - .5) * .25, (hue - .5) * .25, wd, ht, wd), c: (pick * 97 % 1 < .3 ? col.setRGB(1.5 * v, 1.25 * v, .6 * v) : col.setRGB(.8 * v, v, .62 * v)).clone() });
+      }
     }
-    perHole(tuftGeo, rimMat, tee, teeStarts); perHole(tuftGeo, rimMat, rim, rimStarts);
+    perHole(tuftGeo, rimMat, tee, teeStarts); perHole(tuftGeo, rimMat, rim, rimStarts); if (reeds.length) perHole(tuftGeo, rimMat, reeds, reedStarts);
   }
   {
     // Fallen leaves and twigs on the putting circle's litter, as geometry: a leaf is 4 triangles, cupped (its edges curl up
@@ -1153,6 +1223,9 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
     perHole(leafGeo, leafMat, spots, starts);
   }
   } finally { Math.random = R0; }
+  // Water (water.js): one sheet per pond cut from the terrain grid, on its own id stream like the block above.
+  let water; { const R1 = Math.random; Math.random = makeRng(seed * 53 + 977); try { water = buildWater({ ponds, pos, W, H, segX, segZ, trees, height, def, quality, ripple: waterNormal, hide: [carpet] }); } finally { Math.random = R1; } }
+  if (water.meshes.length) group.add(...water.meshes); waters.push(...water.meshes);
 
   // --- sky, lights, fog ---
   // Two suns on purpose. The key light stands high (def.sun[0], 24-42°) so open turf takes most of its strength and
@@ -1252,14 +1325,30 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
     const shadowMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.MultiplyBlending, premultipliedAlpha: true,
       vertexShader: 'attribute float shadowAlpha;varying float vAlpha;varying float vDepth;void main(){vAlpha=shadowAlpha;vec4 mv=modelViewMatrix*vec4(position,1.);vDepth=-mv.z;gl_Position=projectionMatrix*mv;}',
       fragmentShader: 'varying float vAlpha;varying float vDepth;void main(){gl_FragColor=linearToOutputTexel(vec4(vec3(1.-vAlpha*(1.-smoothstep(38.,170.,vDepth))),1.));}' });   // encoded, so Lite's sRGB canvas darkens by the same linear factor as Full's HDR target
-    const shadows = new THREE.Mesh(mergeGeometries(shadowParts), shadowMat); shadows.renderOrder = 1; group.add(shadows);
+    const shadows = new THREE.Mesh(mergeGeometries(shadowParts), shadowMat); shadows.renderOrder = 1; shadows.name = 'ground-contact'; group.add(...partitionStaticMesh(shadows));
     shadowParts.forEach(g => g.dispose());
   }
   // 0 on the fairway, 1 in the rough: the flight model uses it for skip, roll and slide friction.
   const rough = (x, z) => { const fi = fairwayInfo(holes, x, z); return clamp((fi.d - 7 * def.fairwayW) / 5, 0, 1); };
-  const world = { height, normal, treesNear, inWater, waterLevel, inBounds, wind: [0, 0], basket: null, ponds, holes, rough, capsules: dressing.capsules, camBlockers: [...dressing.capsules, ...(dressing.camCapsules || [])] };
-  const setHole = i => { const h = holes[i]; tuftHoles.forEach((l, k) => l.forEach(t => { t.visible = k === i; })); world.basket = { x: h.basket[0], y: h.basketY, z: h.basket[1] }; gapHole.value.set(h.basket[0], h.basket[1], gapHole.value.z, h.basketY); const L = Math.hypot(h.tee[0] - h.basket[0], h.tee[1] - h.basket[1]) || 1; gapAim.value.set((h.tee[0] - h.basket[0]) / L, (h.tee[1] - h.basket[1]) / L, gapAim.value.z, gapAim.value.w); };
-  const update = (dt, t, focus, view, nearFocus = focus, cam) => {   // nearFocus: where the near cascade sits (main.js holds it still through a flight); cam: the lens, for the sets only it sees (treeLod)
+  const world = { height, normal, treesNear, inWater, waterLevel, inBounds, wind: [0, 0], basket: null, ponds, holes, rough, capsules: dressing.capsules, camBlockers: [...dressing.capsules, ...(dressing.camCapsules || [])], judge: null };
+  // The hazards of the hole in play (hazards.js): their rope, signs and pad are drawn for that hole only, and world.judge rules on
+  // a throw from its release point, recorded flight and physics result (null on a hole with none: nothing changes there).
+  const hazardProps = buildHazardProps({ holes, height, dry: (x, z) => !inWater(x, z) }); for (const g of hazardProps) if (g) group.add(g);
+  const setHole = i => { const h = holes[i]; hazardProps.forEach((g, k) => { if (g) g.visible = k === i; }); world.judge = hasHazards(h) ? (pos, traj, r) => rule(h, world, pos, traj, r) : null; tuftHoles.forEach((l, k) => l.forEach(t => { t.visible = k === i; })); world.basket = { x: h.basket[0], y: h.basketY, z: h.basket[1] }; gapHole.value.set(h.basket[0], h.basket[1], gapHole.value.z, h.basketY); const L = Math.hypot(h.tee[0] - h.basket[0], h.tee[1] - h.basket[1]) || 1; gapAim.value.set((h.tee[0] - h.basket[0]) / L, (h.tee[1] - h.basket[1]) / L, gapAim.value.z, gapAim.value.w); };
+  // The far shadow map covers a 120 m box. Keep it and its camera paired
+  // between updates. The close cascade still tracks the athlete every frame.
+  sun.shadow.autoUpdate = false;
+  let nextShadow = 0;
+  const update = (dt, t, focus, view, nearFocus = focus, cam, swinging = false, subjectHeight = null) => {   // nearFocus: where the near cascade sits (main.js holds it still through a flight); cam: the lens, for the sets only it sees (treeLod)
+    dressing.update(dt, view);
+    if (cam && view && focus && subjectHeight != null) {
+      // vViewPosition points from the fragment back to the lens.
+      sightOffset.subVectors(view, focus);
+      sightOffset.y -= subjectHeight;
+      const distance = sightOffset.length();
+      sightOffset.applyQuaternion(inverseEye.copy(cam.quaternion).invert()).divideScalar(distance || 1);
+      sight.value.set(sightOffset.x, sightOffset.y, sightOffset.z, Math.min(distance, 10));
+    } else sight.value.set(0, 0, 0, 0);
     if(view && t-lastCull>.25){lastCull=t;for(const c of clusters){const p=c.boundingSphere.center;const r=c.boundingSphere.radius+155;c.visible=(p.x-view.x)**2+(p.z-view.z)**2<r*r;}}
     if (view) treeLod(view, t, focus, cam);   // trees: 3D near the eye, impostors beyond (the trees section)
     if (view) FOG.shape.w = height(view.x, view.z);   // the haze thins with height above the ground, not above the eye: the flyover drone looks through thinner air
@@ -1277,21 +1366,26 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
     // (#aab8c6-ish on screen) instead of the green-grey that read as fog.
     if (view && world.basket) { const k = 1 - THREE.MathUtils.smoothstep(Math.hypot(view.x - world.basket.x, view.z - world.basket.z), 15, 40), P = PUTT_AIR, m = (a, b) => a + (b - a) * k;
       FOG.putt = k;   // effects.js's Aerial pass grades Full's putt by it (a plain field, no uniform)
-      Object.assign(FOG.shape, { x: m(34, P.clear), y: m(TEE_AIR, P.density), z: m(30, P.knee) }); Object.assign(FOG.air, { x: P.air[0], y: P.air[1], z: quality === 'low' ? m(0, P.air[2]) : 0, w: P.air[3] }); Object.assign(FOG.beam, { x: quality === 'low' ? m(0, P.beam[0]) : 0, y: P.beam[1], z: P.beam[2], w: P.beam[3] }); Object.assign(FOG.rays, { x: P.rays[0], y: P.rays[1], z: P.rays[2] });   // Lite's Aerial ramp at the putt only: g2 c1 ran it everywhere and the tee lost light 2/2 -> 0/2 (its arch and woods 20-80 m out washed)
+      Object.assign(FOG.shape, { x: m(34, P.clear), y: m(TEE_AIR, P.density), z: m(30, P.knee) }); Object.assign(FOG.air, { x: P.air[0], y: P.air[1], z: quality === 'low' ? m(0, P.air[2]) : 0, w: P.air[3] }); Object.assign(FOG.beam, { x: quality === 'low' ? m(0, P.beam[0]) : 0, y: P.beam[1], z: P.beam[2], w: P.beam[3] }); Object.assign(FOG.rays, { x: P.rays[0], y: P.rays[1], z: P.rays[2], w: quality === 'low' ? m(0, P.air[4]) : 0 });   // Lite's Aerial ramp at the putt only: g2 c1 ran it everywhere and the tee lost light 2/2 -> 0/2 (its arch and woods 20-80 m out washed)
       const fly = quality === 'low' ? THREE.MathUtils.smoothstep(view.y - FOG.shape.w, 3, 4.5) * (1 - k) : 0; if (fly > 0) Object.assign(FOG.air, { x: FLY_AIR[0], y: FLY_AIR[1], z: FLY_AIR[2] * fly, w: FLY_AIR[3] });   // and from the air (the flyover drone, 4.5 m+ over the ground; 5.3 m at the intro frame): FLY_AIR; the tee's eye stays under 3 m, so its frame keeps the tee's crisp air
       const PH = quality === 'low' ? P.hazeLite : P.haze; const ft = i => 1 + (FLY_AIR[4 + i] - 1) * fly; Object.assign(FOG.haze, { r: haze.r * m(1, PH[0]) * ft(0), g: haze.g * m(1, PH[1]) * ft(1), b: haze.b * m(1, PH[2]) * ft(2) }); Object.assign(FOG.warm, { r: warm.r * m(1, P.warm[0]), g: warm.g * m(1, P.warm[1]), b: warm.b * m(1, P.warm[2]) }); const gl = m(1, P.glow); Object.assign(FOG.glow, { r: glow.r * gl, g: glow.g * gl, b: glow.b * gl }); treeAir.value = Math.max(k, fly * FLY_AIR[7]); treeKeep.value = m(0, P.keep); sun.intensity = def.sun[4] * m(1, P.sun); sun.shadow.radius = m(2, P.soft); Object.assign(SOFT, quality === 'low' ? { x: P.shade[0] * k, y: P.shade[1], z: P.shade[2] * k } : { x: 0, z: 0 }); hemi.intensity = 1.5 * m(1, P.fill[0]); scene.environmentIntensity = .5 * m(1, P.fill[1]); gapHole.value.z = m(1.5, P.cut); gapAim.value.w = m(.4, P.aim); gapReach.value.set(m(15, P.reach[0]), m(35, P.reach[1]), m(3.2, P.reach[2])); }   // the putt's canopy gaps (PUTT_AIR.cut, .aim, .reach); the tee and flyover keep 1.5, .4, 15-35 m and 3.2 m cells
     windClock.value=t; sky.material.uniforms.time.value = t;
-    if (waterNormal) { waterNormal.offset.x = t * .02; waterNormal.offset.y = t * .013; }
-    if (focus) { place(sun, focus, extent * 2 / sm);   // the near cascade sits 5 m ahead of the focus, so it covers the putt's basket and the lawn in front of the tee
+    water.update(t, world.wind);
+    if (focus) {
+      if (t >= nextShadow || (!near && swinging) || focus.distanceToSquared(sun.target.position) > 4) {
+        place(sun, focus, extent * 2 / sm);
+        sun.shadow.needsUpdate = true;
+        nextShadow = t + 1/30 - .0005;
+      }   // the near cascade sits 5 m ahead of the focus, so it covers the putt's basket and the lawn in front of the tee
       if (near) { aim.set(nearFocus.x - (view?.x ?? nearFocus.x), 0, nearFocus.z - (view?.z ?? nearFocus.z)); const l = aim.length(); [FLECK.x, FLECK.y] = place(near, aim.multiplyScalar(l > .1 ? 5 / l : 0).add(nearFocus), nearTexel); } }
   };
   const dispose = () => {   // tear down so another course can be built into the same scene
     for(const w of waters)w.userData.dispose?.();
     scene.remove(group, sky, sun, sun.target, hemi); if (near) { scene.remove(near, near.target); near.shadow.map?.dispose(); } scene.fog = null; scene.environment = null; scene.background = null; pano?.dispose(); envRT?.dispose();
-    group.traverse(o => { o.customDepthMaterial?.dispose(); if (!o.geometry?.__shared) o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { if (m.__shared) continue; for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k] && !m[k].__shared) m[k].dispose(); m.dispose(); } });
+    group.traverse(o => { if (o.isInstancedMesh) o.dispose(); o.customDepthMaterial?.dispose(); if (!o.geometry?.__shared) o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { if (m.__shared) continue; for (const k of ['map', 'normalMap', 'roughnessMap']) if (m[k] && !m[k].__shared) m[k].dispose(); m.dispose(); } });
     sky.geometry.dispose(); sky.material.dispose(); sun.shadow.map?.dispose();
   };
-  return { def, quality, world, holes, group, sky, terrain, update, setHole, sunDir, baskets, dispose, scenery: { bushes, shrubs }, props: dressing.meshes, shadowOnly: shadowLeaf };   // scenery: the non-colliding plants (x, z, s), for QA (tools/qa/fairness.mjs counts discs resting in one); props: the built dressing, for the run-up camera's line-of-sight rays
+  return { def, quality, world, holes, group, sky, terrain, update, setHole, sunDir, baskets, dispose, scenery: { bushes, shrubs }, props: dressing.meshes, strike: dressing.strike, shadowOnly: shadowLeaf };   // scenery: the non-colliding plants (x, z, s), for QA (tools/qa/fairness.mjs counts discs resting in one); props: the built dressing, for the run-up camera's line-of-sight rays
 }
 
 // Aerial perspective for every fogged material on both tiers: exponential in the true eye distance past 8 m (not
@@ -1301,7 +1395,7 @@ float crownNoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2.
 // mixed colour is tone mapped and encoded here whenever the material itself is, because fog lands after that step.
 // FOG is shared by reference into every ShaderLib material (cloneUniforms copies plain objects by reference), so each
 // course just rewrites it; the sky dome reads the same three values, so its horizon is exactly the fog along that ray.
-const PUTT_AIR = { clear: 28, density: .25, knee: 30, haze: [.42, .52, .78], hazeLite: [.26, .45, 1.2], warm: [1.65, 1.45, 1.1], glow: 2.2, keep: .6, cut: 1.35, aim: 1.1, reach: [25, 45, 2], sun: 1.2, fill: [1.08, 1.18], shafts: .3, air: [15, .045, .95, 1.05], beam: [2.2, 20, .03, .8], rays: [.8, 9, 23], soft: 3, shade: [.04, .5, .75] };   // r6 air c2 (haze 1/2 against DGM: 'a flat, even blue-white wash on the back trunks, with no light direction or glow'; 'tint it warm toward the sun side, add a light-shaft or bloom glow through the canopy gaps'): beam, Lite's forward scatter (the fog chunk: the air past 8 m screens in the warm glare within ~20° of the low disc, combed into soft rays by `rays`), so the upper-left canopy gaps glow gold in shafts (phone putt, x 600-1100 y 0-300: rgb 143,141,129 -> ~170,163,145), and the air's own share a step dimmer (air[3] 1.2 -> 1.05), so the stand away from the sun stays a cool blue-grey with a little more of its bark (50-100 m luma sd 14/11 -> 17/14). Tried: the glare added to the air's share only (no rays; 'more veil', not light), and rays at 1.0/14/31 with gain 2.8 (the upper left went milky). r6 air c1 (haze 2/4 against DGM and 0/4 against the round before: 'the background trees 30 m+ keep full green saturation and dark contrast, near, mid and far one flat plane'; the 12 m / .06 air before it was 'a uniform milky veil from a few metres behind the basket'): Lite's air 22 m/.032 -> 15 m/.045 with a slightly brighter, bluer ceiling, so the putt frame's layers part (eye distance 20 m ~5%, 27 m ~20%, 34 m ~36%, 45 m ~56%, 60 m ~74%; the basket 9 m, the banners 15 m, the left trunks 27 m, the round tree 34 m, the birches 38-58 m). Measured by depth band on the phone putt (luma, saturation, luma std): 25-35 m 131/.39/46 -> 139/.21/37, 35-50 m 132/.20/34 -> 153/.10/25, 50-70 m 149/.08/18 -> 171/.09/14 (rgb 166,172,176, away from the sun cooler still), 0-18 m unchanged; the old air gave 146/.17/32, 165/.09/20, 180/.05/12 there, one pale band. r5 forest c1 (haze 2/4 against DGM: 'one uniform milky white veil from a few metres behind the basket: mid trees at 20 m as washed as the far forest, the layers merge'; 'make the fog build with distance, later start, tinted with the sky colour, not white'): Lite's air 12 m/.06 -> 22 m/.032, so the trunks and crowns 10-30 m out keep their bark, green and contrast (eye distance 30 m ~6%, 45 m ~27%, 60 m ~46%, 90 m ~72%, 150 m ~90% of the .92 ceiling) and only the far stand washes, toward a cooler, bluer air (hazeLite; Full's Aerial pass keeps haze). r3 look g1 c1 (haze 2/4 against DGM: 'the mid-ground 15-30 m as crisp and saturated as the foreground, the haze only a grey-white curtain at the very back, a fog wall'; 'tree shadows crisp, evenly dark parallel stripes, equally sharp near and far'): air 30 m/.065 -> 12 m/.06 with a soft quadratic onset (the fog chunk's 15 m knee: eye distance 15 m ~3%, 22 m ~17%, 30 m ~32%, 45 m ~66%, 60 m ~80%), toward an air half as bright within 20 m as past 60 m, so the mid-ground loses contrast and saturation toward a cool mid-tone instead of lifting milky; the warm lobe widened toward the sun past ~35 m only (a broad warm share at mid range read sepia); shade: Lite's sun taps widen 4% per metre past 8 m (up to 1.5x) and the air fills 75% of the shade by 45 m, so the lawn's bars pale and soften with distance while the near ones stay dark (taps <= 4.5 texels: no stepping). Tried: a 14 m start with the old bright air everywhere (milky); a 10-exponent warm lobe at all ranges (the mid tree went sepia); +.35 desaturation on the air share (grey cardboard). r3 look g1 (haze 1/4 against DGM: 'one flat white wash over a nearby wall of birches', 'the far trunks keep near-foreground contrast'): the air's share is now the cool haze itself (the fog chunk), not the warm lobe times a gain, which the Lite grade's warm highlight split turned cream; it starts at 30 m and climbs faster (27 m/.055/.75/1.5 -> 30/.065/.9/1.15), so the rows within 30 m keep their bark and the stand 40-75 m back steps into a cool blue-grey (phone putt by depth band: 55-75 m rgb 188,179,156 sd 19 -> 178,181,175 sd 12; 40-55 m sd 28 -> 23; 22-40 m unchanged). r3 look c2 (haze 0/4 on the phone putt: 'the far birches keep the near trunks' contrast and saturation, one flat wall'; c1's 20 m start faded the round tree just past the pin as much as the deepest rows): air 22 m/.018/.55 -> 27 m/.055/.75, so the 10-27 m trunks keep their dark bark and each row past ~30 m steps back (eye distance 35 m 27%, 45 m 47%, 60 m 63%), and the air's share is a cool blue-grey (the fog chunk's gain) instead of cream. g2 foliage c2 (haze 0/2 twice on the phone: "far trees keep the near trees' saturation and contrast, the forest one flat wall"; "shadows under trees hard dark stencils"): air: Lite's own aerial perspective round the pin (the fog chunk's FOG.air: start m, density per m, ceiling, brightness of the air's share; Full has effects.js's Aerial pass instead), measured on the phone putt: top half luma 89 -> 113 (the reference 70 and 103), rows past ~30 m go pale blue-grey while the trunks within 20 m keep their dark bark; c1's 15 m / .013 / .52 at the pass's dim gain lifted the far rows only ~5 and read as no haze at all. soft: Lite's shadow taps at the putt (texels; 2 elsewhere), fill 1/1.1 -> 1.08/1.18: penumbrae a little wider and shade a little lifted, the trunk bars still crisp (c1's 5 texels everywhere and 1.25/1.3 read as 'faint, vague shadow patches'). Woods round (2026-10-07): density .4 -> .25. With the air off, Bluffs' and Meadows' far stands went the reference's deep green; the sun and the crowns' shadow cut barely changed them: what lifted the woods behind the pin to a pale yellow-grey was the air. With the woods shrubs, the putt's top-half foliage went from value .38-.47 to .36-.43 and green-lead .29-.58 to .33-.64. Saturation round (2026-10-07): density .7 -> .4 and the air away from the disc a step darker (haze .6/.72/1.05 -> .42/.52/.78). Measured on the putt frame, the top half's foliage sat at value .45-.57 and saturation .28-.37 (the reference: .21-.39 and .40-.54): Meadows' woods past 40 m a milky wall, Bluffs' spruce blue-grey. Now .38-.47 and .32-.47 (with the leaves' own colour back), and the rows still step back. DGM round (2026-10-07, Disc Golf Masters as the reference): density 1.8 -> .7 and clear 24 -> 28 m. Their putts look through crisp, saturated woods; ours put a pale wall 20 m past the pin (top-half green-lead .15 against their .5-.78), and on the coast courses it read as sea fog. w12-3 (w12-2 lost haze 0/4: 'past ~20 m one flat cool grey-blue wash with no pull toward the sun', 'trees 30-80 m away turn into low-contrast grey cardboard layers', 'shade blotchy with little sky fill'): the air now leans on the sun. Away from the disc a cooler, dimmer blue (haze .6/.72/1.05), toward it a warm cream lobe (warm 1.65/1.45/1.1) and the forward-scatter glare 2.2x (glow: the fog chunk's and the sky dome's lobe round the disc), so the gaps upper-left glow warm and the right-hand rows go cool; the clear zone back to 24 m on a 30 m knee so the 20-40 m trunks stay dark; keep: the 3D and impostor crowns give back 60% of their far squeeze (the trees section's 20-100 m luminance and saturation squeeze), so a far crown keeps its own lit side and shade inside the haze; the sky fill in shade up to 1/1.1 (hemi, environment). w12-2 (haze 0/4: 'birches 10 m and 60 m away keep the same white-on-dark contrast under one uniform pale-yellow lift'; the shaded bushes bottom-left 'crushed near-black'): measured by depth band on the putt frame (640x360, depth from the scene's own depth buffer), the 40-60 m rows that fill most of the gaps behind the pin took ~2% air under the 42 m clear zone and sat darker (luma 75, black point 34) than the 25-40 m ones (85), with a beige air (78, 76, 57). Now the air starts at 20 m on a short 25 m knee and a lighter density, so it grades: 10-25 m untouched (luma 119, saturation .38), 25-40 m a first step (black point 36 -> 49, saturation .37 -> .24), 40-60 m 122 (black point 91), 60-80 m 146, 80-110 m 163, beyond 181; and the air is a cool grey (haze gains .85/1.05/1.7, the disc's lobe near-neutral 1.1/1.12/1.15: 40-80 m reads 120-146, 123-146, 126-151 rgb instead of beige), with the sky fill back up a little (.75/.8 -> .85/.9) so shade is cool mid-dark, not black. w11-5's 70 m knee still left the 40-60 m rows under 10%. w11-1 (haze 3/6: 'a uniform milky beige wash from a few metres past the basket', 'shade barely darker than sun'): the top half sat at luma 114 against the reference's 73 and the lit ground peaked at 169 against 187, so the air clears to 42 m and thins (density 4.5 -> 2.6, knee 50 -> 40: rows 40-60 m out keep their trunks, the far gaps still lift pale), the key rises 1.2x over a sky fill (hemi, environment) cut to .75/.8, so lit dirt sits ~2x its shade, and Full's light shafts and veiling glare keep 30% (their diagonal cream streaks were most of the upper-left 'milky wash'). The air round the pin (update()): clear distance (m), density scale, knee (m), haze and warm-lobe gains (r, g, b); key and fill gains (hemi, environment); effects.js's shaft and glare gain; the putt's canopy gaps (the trees section): gapHole.z's cut round the pin, gapAim.w's on the approach, gapReach (where they give way to the course-wide cut, m, and the gap noise's cell, m). w8-3 cycle 3: A/B live, with the crowns' shadows off the clearing is sunlit and the trunks lay long crisp bars across it (the pole and tray too); every crown shadow on (cut 1, approach .4) buries them under canopy shade, and 9 m cells turned that shade into the 'wide parallel stripes nothing could have cast' (w8-2, 2/6). Now most crowns within 25 m open (cut 1.35, approach 1.1: the clearing and the dirt in sun: bare dirt luma ~125 lit, ~74 in the tray's shadow, the reference 126 and ~60-116), cut by 2 m cells so what still casts is broken clumps with sun between, and the trunk, pole and tray shadows read on sunlit ground, all falling one way. w8-2: the putt had lost its trunk streaks (w7-1 had them): A/B live, the lawn is 75% sunlit, but with every crown within 15 m cut (2.2) only thin trunk bars crossed it and the green's blade noise swallowed them, so the critics saw 'no readable cast shadows, soft blotches, you cannot tell where the sun is'. Now the crowns keep their shade (cut 1: about half of them cast), cut by a noise ~3x coarser: light-plane cells 9 m across stretch ~2.5x along the sun on the ground at 24°, so the canopy lays long diagonal shade bands with sunlit swaths between (the reference's clearing), all running one way with the trunk bars. And the air there was a cold blue (haze .73, 1.09, 1.96 linear: 'a milky blue-white veil, nothing picks up the sun's warmth'): now a warm pale (~1.37, 1.39, 1.34, the lobe toward the disc a cream 2.1, 1.83, 1.4), a little denser so each row past ~40 m lifts a step into it. Earlier: w7-2 (gains .48/.54/.66, 0/4): "the haze darkens the scene"; w7-3 (.9/1.05/1.35, density 5.5 from 28 m, 0/4): "a flat milky grey-white fog wall past ~15 m, near and far trees fade alike, overcast mist, not sunlit air"; w7-4 (gains .8/.92/1.2, warm 1.4, density 3.5): 0/6.
+const PUTT_AIR = { clear: 28, density: .25, knee: 30, haze: [.42, .52, .78], hazeLite: [.26, .45, 1.2], warm: [1.65, 1.45, 1.1], glow: 2.2, keep: .6, cut: 1.35, aim: 1.1, reach: [25, 45, 2], sun: 1.2, fill: [1.08, 1.18], shafts: .21, air: [33, .07, .95, 1.1, .1], beam: [1.55, 17, .045, .8], rays: [.32, 6, 13], soft: 3, shade: [.04, .5, .75] };   // g22 air c1 (haze 2/4 against DGM, the same complaint three finals running: 'a milky white wash that starts too close', 'trees ~20 m back already as washed out as the farthest forest', 'trees at different distances get almost the same lift'): Lite's air 15 m/.045 -> 33 m/.07 with its share a step brighter (1.05 -> 1.1), so the putt reads in three steps instead of one veil (eye distance under 33 m none, 40 m ~14%, 45 m ~30%, 50 m ~45%, 60 m ~67%, 80 m ~87%; it was 25 m 16%, 30 m 27%, 40 m 48%), and the beam's screen (the fog chunk) starts at 20 m on the same quadratic onset instead of a linear one from 8 m (density .03 -> .045: 30 m 16%, 40 m 40%, 60 m 73%; it was 30 m 48%, 40 m 62%), so the warm glow toward the sun sits in the far air and off the 20-30 m trunks. air[4]: a light mid veil (FOG.rays.w; up to 10% of the air, 18 m to 40 m), so the round tree and the trunks just past the pin lose a little colour rather than none (with no veil, 30-40 m kept the foreground's saturation). Measured by depth band on the phone putt (saturation, luma std in 8 px blocks): 20-30 m .27/18 -> .42/22, 30-40 m .16/12 -> .37/16, 40-50 m .10/6.7 -> .15/9.3, 60-80 m luma 178 -> 178 at rgb 175,179,182; the mulch within 12 m unchanged. r6 air c2 (haze 1/2 against DGM: 'a flat, even blue-white wash on the back trunks, with no light direction or glow'; 'tint it warm toward the sun side, add a light-shaft or bloom glow through the canopy gaps'): beam, Lite's forward scatter (the fog chunk: the air past 8 m screens in the warm glare within ~20° of the low disc, combed into soft rays by `rays`), so the upper-left canopy gaps glow gold in shafts (phone putt, x 600-1100 y 0-300: rgb 143,141,129 -> ~170,163,145), and the air's own share a step dimmer (air[3] 1.2 -> 1.05), so the stand away from the sun stays a cool blue-grey with a little more of its bark (50-100 m luma sd 14/11 -> 17/14). Tried: the glare added to the air's share only (no rays; 'more veil', not light), and rays at 1.0/14/31 with gain 2.8 (the upper left went milky). r6 air c1 (haze 2/4 against DGM and 0/4 against the round before: 'the background trees 30 m+ keep full green saturation and dark contrast, near, mid and far one flat plane'; the 12 m / .06 air before it was 'a uniform milky veil from a few metres behind the basket'): Lite's air 22 m/.032 -> 15 m/.045 with a slightly brighter, bluer ceiling, so the putt frame's layers part (eye distance 20 m ~5%, 27 m ~20%, 34 m ~36%, 45 m ~56%, 60 m ~74%; the basket 9 m, the banners 15 m, the left trunks 27 m, the round tree 34 m, the birches 38-58 m). Measured by depth band on the phone putt (luma, saturation, luma std): 25-35 m 131/.39/46 -> 139/.21/37, 35-50 m 132/.20/34 -> 153/.10/25, 50-70 m 149/.08/18 -> 171/.09/14 (rgb 166,172,176, away from the sun cooler still), 0-18 m unchanged; the old air gave 146/.17/32, 165/.09/20, 180/.05/12 there, one pale band. r5 forest c1 (haze 2/4 against DGM: 'one uniform milky white veil from a few metres behind the basket: mid trees at 20 m as washed as the far forest, the layers merge'; 'make the fog build with distance, later start, tinted with the sky colour, not white'): Lite's air 12 m/.06 -> 22 m/.032, so the trunks and crowns 10-30 m out keep their bark, green and contrast (eye distance 30 m ~6%, 45 m ~27%, 60 m ~46%, 90 m ~72%, 150 m ~90% of the .92 ceiling) and only the far stand washes, toward a cooler, bluer air (hazeLite; Full's Aerial pass keeps haze). r3 look g1 c1 (haze 2/4 against DGM: 'the mid-ground 15-30 m as crisp and saturated as the foreground, the haze only a grey-white curtain at the very back, a fog wall'; 'tree shadows crisp, evenly dark parallel stripes, equally sharp near and far'): air 30 m/.065 -> 12 m/.06 with a soft quadratic onset (the fog chunk's 15 m knee: eye distance 15 m ~3%, 22 m ~17%, 30 m ~32%, 45 m ~66%, 60 m ~80%), toward an air half as bright within 20 m as past 60 m, so the mid-ground loses contrast and saturation toward a cool mid-tone instead of lifting milky; the warm lobe widened toward the sun past ~35 m only (a broad warm share at mid range read sepia); shade: Lite's sun taps widen 4% per metre past 8 m (up to 1.5x) and the air fills 75% of the shade by 45 m, so the lawn's bars pale and soften with distance while the near ones stay dark (taps <= 4.5 texels: no stepping). Tried: a 14 m start with the old bright air everywhere (milky); a 10-exponent warm lobe at all ranges (the mid tree went sepia); +.35 desaturation on the air share (grey cardboard). r3 look g1 (haze 1/4 against DGM: 'one flat white wash over a nearby wall of birches', 'the far trunks keep near-foreground contrast'): the air's share is now the cool haze itself (the fog chunk), not the warm lobe times a gain, which the Lite grade's warm highlight split turned cream; it starts at 30 m and climbs faster (27 m/.055/.75/1.5 -> 30/.065/.9/1.15), so the rows within 30 m keep their bark and the stand 40-75 m back steps into a cool blue-grey (phone putt by depth band: 55-75 m rgb 188,179,156 sd 19 -> 178,181,175 sd 12; 40-55 m sd 28 -> 23; 22-40 m unchanged). r3 look c2 (haze 0/4 on the phone putt: 'the far birches keep the near trunks' contrast and saturation, one flat wall'; c1's 20 m start faded the round tree just past the pin as much as the deepest rows): air 22 m/.018/.55 -> 27 m/.055/.75, so the 10-27 m trunks keep their dark bark and each row past ~30 m steps back (eye distance 35 m 27%, 45 m 47%, 60 m 63%), and the air's share is a cool blue-grey (the fog chunk's gain) instead of cream. g2 foliage c2 (haze 0/2 twice on the phone: "far trees keep the near trees' saturation and contrast, the forest one flat wall"; "shadows under trees hard dark stencils"): air: Lite's own aerial perspective round the pin (the fog chunk's FOG.air: start m, density per m, ceiling, brightness of the air's share; Full has effects.js's Aerial pass instead), measured on the phone putt: top half luma 89 -> 113 (the reference 70 and 103), rows past ~30 m go pale blue-grey while the trunks within 20 m keep their dark bark; c1's 15 m / .013 / .52 at the pass's dim gain lifted the far rows only ~5 and read as no haze at all. soft: Lite's shadow taps at the putt (texels; 2 elsewhere), fill 1/1.1 -> 1.08/1.18: penumbrae a little wider and shade a little lifted, the trunk bars still crisp (c1's 5 texels everywhere and 1.25/1.3 read as 'faint, vague shadow patches'). Woods round (2026-10-07): density .4 -> .25. With the air off, Bluffs' and Meadows' far stands went the reference's deep green; the sun and the crowns' shadow cut barely changed them: what lifted the woods behind the pin to a pale yellow-grey was the air. With the woods shrubs, the putt's top-half foliage went from value .38-.47 to .36-.43 and green-lead .29-.58 to .33-.64. Saturation round (2026-10-07): density .7 -> .4 and the air away from the disc a step darker (haze .6/.72/1.05 -> .42/.52/.78). Measured on the putt frame, the top half's foliage sat at value .45-.57 and saturation .28-.37 (the reference: .21-.39 and .40-.54): Meadows' woods past 40 m a milky wall, Bluffs' spruce blue-grey. Now .38-.47 and .32-.47 (with the leaves' own colour back), and the rows still step back. DGM round (2026-10-07, Disc Golf Masters as the reference): density 1.8 -> .7 and clear 24 -> 28 m. Their putts look through crisp, saturated woods; ours put a pale wall 20 m past the pin (top-half green-lead .15 against their .5-.78), and on the coast courses it read as sea fog. w12-3 (w12-2 lost haze 0/4: 'past ~20 m one flat cool grey-blue wash with no pull toward the sun', 'trees 30-80 m away turn into low-contrast grey cardboard layers', 'shade blotchy with little sky fill'): the air now leans on the sun. Away from the disc a cooler, dimmer blue (haze .6/.72/1.05), toward it a warm cream lobe (warm 1.65/1.45/1.1) and the forward-scatter glare 2.2x (glow: the fog chunk's and the sky dome's lobe round the disc), so the gaps upper-left glow warm and the right-hand rows go cool; the clear zone back to 24 m on a 30 m knee so the 20-40 m trunks stay dark; keep: the 3D and impostor crowns give back 60% of their far squeeze (the trees section's 20-100 m luminance and saturation squeeze), so a far crown keeps its own lit side and shade inside the haze; the sky fill in shade up to 1/1.1 (hemi, environment). w12-2 (haze 0/4: 'birches 10 m and 60 m away keep the same white-on-dark contrast under one uniform pale-yellow lift'; the shaded bushes bottom-left 'crushed near-black'): measured by depth band on the putt frame (640x360, depth from the scene's own depth buffer), the 40-60 m rows that fill most of the gaps behind the pin took ~2% air under the 42 m clear zone and sat darker (luma 75, black point 34) than the 25-40 m ones (85), with a beige air (78, 76, 57). Now the air starts at 20 m on a short 25 m knee and a lighter density, so it grades: 10-25 m untouched (luma 119, saturation .38), 25-40 m a first step (black point 36 -> 49, saturation .37 -> .24), 40-60 m 122 (black point 91), 60-80 m 146, 80-110 m 163, beyond 181; and the air is a cool grey (haze gains .85/1.05/1.7, the disc's lobe near-neutral 1.1/1.12/1.15: 40-80 m reads 120-146, 123-146, 126-151 rgb instead of beige), with the sky fill back up a little (.75/.8 -> .85/.9) so shade is cool mid-dark, not black. w11-5's 70 m knee still left the 40-60 m rows under 10%. w11-1 (haze 3/6: 'a uniform milky beige wash from a few metres past the basket', 'shade barely darker than sun'): the top half sat at luma 114 against the reference's 73 and the lit ground peaked at 169 against 187, so the air clears to 42 m and thins (density 4.5 -> 2.6, knee 50 -> 40: rows 40-60 m out keep their trunks, the far gaps still lift pale), the key rises 1.2x over a sky fill (hemi, environment) cut to .75/.8, so lit dirt sits ~2x its shade, and Full's light shafts and veiling glare keep 30% (their diagonal cream streaks were most of the upper-left 'milky wash'). The air round the pin (update()): clear distance (m), density scale, knee (m), haze and warm-lobe gains (r, g, b); key and fill gains (hemi, environment); effects.js's shaft and glare gain; the putt's canopy gaps (the trees section): gapHole.z's cut round the pin, gapAim.w's on the approach, gapReach (where they give way to the course-wide cut, m, and the gap noise's cell, m). w8-3 cycle 3: A/B live, with the crowns' shadows off the clearing is sunlit and the trunks lay long crisp bars across it (the pole and tray too); every crown shadow on (cut 1, approach .4) buries them under canopy shade, and 9 m cells turned that shade into the 'wide parallel stripes nothing could have cast' (w8-2, 2/6). Now most crowns within 25 m open (cut 1.35, approach 1.1: the clearing and the dirt in sun: bare dirt luma ~125 lit, ~74 in the tray's shadow, the reference 126 and ~60-116), cut by 2 m cells so what still casts is broken clumps with sun between, and the trunk, pole and tray shadows read on sunlit ground, all falling one way. w8-2: the putt had lost its trunk streaks (w7-1 had them): A/B live, the lawn is 75% sunlit, but with every crown within 15 m cut (2.2) only thin trunk bars crossed it and the green's blade noise swallowed them, so the critics saw 'no readable cast shadows, soft blotches, you cannot tell where the sun is'. Now the crowns keep their shade (cut 1: about half of them cast), cut by a noise ~3x coarser: light-plane cells 9 m across stretch ~2.5x along the sun on the ground at 24°, so the canopy lays long diagonal shade bands with sunlit swaths between (the reference's clearing), all running one way with the trunk bars. And the air there was a cold blue (haze .73, 1.09, 1.96 linear: 'a milky blue-white veil, nothing picks up the sun's warmth'): now a warm pale (~1.37, 1.39, 1.34, the lobe toward the disc a cream 2.1, 1.83, 1.4), a little denser so each row past ~40 m lifts a step into it. Earlier: w7-2 (gains .48/.54/.66, 0/4): "the haze darkens the scene"; w7-3 (.9/1.05/1.35, density 5.5 from 28 m, 0/4): "a flat milky grey-white fog wall past ~15 m, near and far trees fade alike, overcast mist, not sunlit air"; w7-4 (gains .8/.92/1.2, warm 1.4, density 3.5): 0/6.
 // The density scale away from the pin (tee, fairway, flyover). Glare round (2026-10-07, Disc Golf Masters as the reference):
 // 2.25 -> .9. The air is near-white, so even a quarter of it over dark trunks 80 m out read as a pale grey wall, and
 // Lakeshore, Meadows and Bluffs lost the left half of every tee to it. Saturation round (same day): .9 -> .55, the far
@@ -1315,7 +1409,7 @@ const TEE_AIR = .55;
 // so the stand 45-150 m out kept the near crowns' green and value. Now the 0-45 m rows (the arch, the guardian trees) stay
 // clean and the stand behind steps into sunlit air, toward the sun as well (eye distance 50 m 4%, 60 m 21%, 80 m 52%, 100 m 70%).
 const FLY_AIR = [45, .035, .9, 1, .85, .95, 1.15, 1];
-const FOG = { sun: { x: 0, y: .2, z: 1 }, haze: { r: 0, g: 0, b: 0 }, warm: { r: 0, g: 0, b: 0 }, glow: { r: 0, g: 0, b: 0 }, shape: { x: 34, y: TEE_AIR, z: 30, w: 0 }, air: { x: 15, y: .013, z: 0, w: 0 }, beam: { x: 0, y: 32, z: .03, w: 1.5 }, rays: { x: 0, y: 9, z: 23, w: 0 } };   // shape: clear distance (m), density scale, knee (m) of the fog chunk's ramp, ground height under the eye (update()); air: Lite's putt aerial perspective (the fog chunk), effects.js Aerial's uShape: start (m), density per metre, ceiling (update(): 0 off the putt and on Full)
+const FOG = { sun: { x: 0, y: .2, z: 1 }, haze: { r: 0, g: 0, b: 0 }, warm: { r: 0, g: 0, b: 0 }, glow: { r: 0, g: 0, b: 0 }, shape: { x: 34, y: TEE_AIR, z: 30, w: 0 }, air: { x: 15, y: .013, z: 0, w: 0 }, beam: { x: 0, y: 32, z: .03, w: 1.5 }, rays: { x: 0, y: 9, z: 23, w: 0 } };   // shape: clear distance (m), density scale, knee (m) of the fog chunk's ramp, ground height under the eye (update()); air: Lite's putt aerial perspective (the fog chunk), effects.js Aerial's uShape: start (m), density per metre, ceiling (update(): 0 off the putt and on Full); rays.w: the putt's mid veil (PUTT_AIR.air[4]; Lite only)
 for (const u of [THREE.UniformsLib.fog, ...Object.values(THREE.ShaderLib).map(s => s.uniforms)]) if (u?.fogColor) Object.assign(u, { fogSun: { value: FOG.sun }, fogHaze: { value: FOG.haze }, fogWarm: { value: FOG.warm }, fogGlow: { value: FOG.glow }, fogShape: { value: FOG.shape }, fogAir: { value: FOG.air }, fogBeam: { value: FOG.beam }, fogRays: { value: FOG.rays } });
 // The sun's shadow. Directional light 0 is the sun; on Full light 1 is its near cascade (course section), which lights
 // nothing: its loop pass is skipped and the sun samples its map inside the cascade's box (sunShadow() in the shadow chunk).
@@ -1355,7 +1449,7 @@ reflectedLight.indirectDiffuse *= mix( vec3( .9, .87, .8 ), vec3( 1. ), sunVis )
 	vec3 fogTint = ( fogHaze.g > 0. ? mix( fogHaze, fogWarm, pow( fogCos, 8. ) ) * mix( 1., .85, smoothstep( 0., .5, vFogRay.y / fogDist ) ) : fogColor ) + fogGlow * ( pow( fogCos, 16. ) * .25 + pow( fogCos, 90. ) * 3. );   // cool grey haze, warming within ~30° of the disc; a touch dimmer looking up, so the air brightens toward the horizon and the ground line. Aerosols scatter mostly forward: a soft warm cast, then a tight glare cone round the disc
 	// Lite at the putt (FOG.air; zero elsewhere and on Full, whose Aerial pass runs this ramp off the depth buffer): g2 haze
 	// 0/2 on the phone, "the far trees keep the near trunks' saturation and contrast, the forest one flat wall"
-	float fogAirRun = max( fogDist - fogAir.x, 0. ), fogAirF = fogAir.z * ( 1. - exp( - fogAir.y * fogAirRun * fogAirRun / ( fogAirRun + 15. ) ) ) * mix( 1., .7, smoothstep( 0., .6, vFogRay.y / fogDist ) ), fogAll = 1. - ( 1. - fogFactor ) * ( 1. - fogAirF );
+	float fogAirRun = max( fogDist - fogAir.x, 0. ), fogAirF = ( 1. - ( 1. - fogAir.z * ( 1. - exp( - fogAir.y * fogAirRun * fogAirRun / ( fogAirRun + 15. ) ) ) ) * ( 1. - fogRays.w * smoothstep( 18., 40., fogDist ) ) ) * mix( 1., .7, smoothstep( 0., .6, vFogRay.y / fogDist ) ), fogAll = 1. - ( 1. - fogFactor ) * ( 1. - fogAirF );
 	fogTint = mix( fogTint, mix( fogHaze, fogWarm * .75, max( pow( fogCos, 24. ), pow( fogCos, 12. ) * smoothstep( 35., 80., fogDist ) * .6 ) ) * fogAir.w * mix( .5, 1., smoothstep( 20., 60., fogDist ) ), fogAirF / max( fogAll, 1e-4 ) );   // the air's own colour on its share: the cool haze (fogAir.w its brightness), warming only within ~15° of the disc. The old warm lobe times a blue gain still graded to cream (the Lite grade warms every highlight), so the far rows read as milk, not distance (r3 haze: 'shift the far layer cooler and bluer instead of cream')
 	fogFactor = fogAll;
 	#ifdef TONE_MAPPING
@@ -1365,17 +1459,17 @@ reflectedLight.indirectDiffuse *= mix( vec3( .9, .87, .8 ), vec3( 1. ), sunVis )
 	// Forward scatter on Lite's putt (FOG.beam, FOG.rays; zero elsewhere and on Full, whose effects.js shafts and bloom do this).
 	// r6 air c2 (haze 1/2 against DGM: 'a flat, even blue-white wash with no light direction or glow'; 'add a light-shaft or
 	// bloom glow through the canopy gaps'): the putt looks ~22° from the low sun, which stands just above the frame's top left,
-	// so the air past 8 m takes a screen of the warm glare in a ~20° cone round it (fogBeam: gain, cone exponent, density per m,
+	// so the air past 20 m (quadratic onset; g22: a linear one from 8 m laid the glare on the mid trunks) takes a screen of the warm glare in a ~20° cone round it (fogBeam: gain, cone exponent, density per m,
 	// glare level), and the cone is combed into soft rays fanning from the disc (an angle noise round the sun axis, fogRays: depth,
 	// two frequencies): the canopy gaps upper left glow gold in shafts while the stand away from the sun stays cool blue-grey.
-	if ( fogBeam.x > 0. && fogDist > 8. ) {
+	if ( fogBeam.x > 0. && fogDist > 20. ) {
 		vec3 fogBeamC = fogGlow * fogBeam.w;
 		#ifdef TONE_MAPPING
 			fogBeamC = toneMapping( fogBeamC );
 		#endif
 		vec3 fogU = normalize( cross( fogSun, vec3( 0., 1., 0. ) ) ), fogV = cross( fogU, fogSun );
 		float fogAng = atan( dot( vFogRay, fogV ), dot( vFogRay, fogU ) ), fogRay = fogRayN( fogAng * fogRays.y ) * .6 + fogRayN( fogAng * fogRays.z + 7. ) * .4;
-		gl_FragColor.rgb = 1. - ( 1. - gl_FragColor.rgb ) * ( 1. - linearToOutputTexel( vec4( fogBeamC, 1. ) ).rgb * fogBeam.x * pow( fogCos, fogBeam.y ) * mix( 1., .3 + 1.4 * smoothstep( .3, .75, fogRay ), fogRays.x ) * ( 1. - exp( - fogBeam.z * ( fogDist - 8. ) ) ) );
+		gl_FragColor.rgb = 1. - ( 1. - gl_FragColor.rgb ) * ( 1. - linearToOutputTexel( vec4( fogBeamC, 1. ) ).rgb * fogBeam.x * pow( fogCos, fogBeam.y ) * mix( 1., .3 + 1.4 * smoothstep( .3, .75, fogRay ), fogRays.x ) * ( 1. - exp( - fogBeam.z * ( fogDist - 20. ) * ( fogDist - 20. ) / ( fogDist - 5. ) ) ) );
 	}
 #endif`,
   // Sun shadows: the stock PCF kernel spaced at `radius` texels leaves blocky rings under leafy canopies. 16 taps on a

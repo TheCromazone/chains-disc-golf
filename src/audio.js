@@ -13,7 +13,7 @@ export function unlock() {
   if (ctx) { if (ctx.state !== 'running') { session(); ctx.resume().catch(() => {}); prime(); } return; }
   const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
   session(); try { ctx = new AC(); } catch { return; } prime();   // refused (a locked-down browser): no sound, and no error on every tap
-  master = ctx.createGain(); master.gain.value = muted ? 0 : VOL;
+  master = ctx.createGain(); master.gain.value = muted ? 0 : VOL * vol;
   // a peak limiter, not a bus compressor (it squeezed everything over -20 dBFS at 12:1, so the chains and a fanfare ducked each
   // other and the mix sat ~10 dB under a phone's other apps), after a high-pass that keeps sub-bass a phone can't play from
   // driving it
@@ -35,7 +35,9 @@ export function unlock() {
 function session() { try { if (navigator.audioSession) navigator.audioSession.type = muted ? 'ambient' : 'playback'; } catch { /* not settable here */ } }
 function prime() { try { const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0); } catch { /* closed */ } }
 export const audioState = () => `${ctx?.state || 'off'}${navigator.audioSession ? ` · ${navigator.audioSession.type}` : ''}`;
-export function setMuted(m) { muted = m; session(); if (master) master.gain.setTargetAtTime(m ? 0 : VOL, ctx.currentTime, 0.02); }
+export function setMuted(m) { muted = m; session(); if (master) master.gain.setTargetAtTime(m ? 0 : VOL * vol, ctx.currentTime, 0.02); }
+let vol = 1;   // Settings' volume slider, 0-1: it only ever turns the master down from VOL
+export function setVolume(v) { vol = Math.max(0, Math.min(1, +v || 0)); if (master && !muted) master.gain.setTargetAtTime(VOL * vol, ctx.currentTime, 0.02); }
 export const isMuted = () => muted;
 
 const now = () => ctx.currentTime;
@@ -106,16 +108,26 @@ const trayDrop = (t0, k = 1) => {  // disc settling on the basket tray: dull ste
   ring(rnd(320, 400), [1, 1.83], [1, 0.4], 0.07, 0.035 * k, { t0: t0 + rnd(0.2, 0.26), send: 0.3 });
 };
 
+let nextCall = 0;
 export const sfx = {
-  whoosh(power = 1) { if (!ctx) return; if (play('whoosh', { gain: 0.5 + power * 0.5, rate: 0.9 + power * 0.25 })) return;
-    burst(0.4 + power * 0.55, { f0: 900 + power * 1500, f1: 220, q: 0.7, gain: 0.1 + power * 0.22, attack: 0.012, lfo: [rnd(17, 26), 0.35] }); },
+  whoosh(power = 1, putt = false) {
+    if (!ctx) return;
+    // Finger pads leaving the rim at contact. A putt only moves a little air.
+    const k = putt ? .25 + .22 * power : .5 + .5 * power;
+    const t0 = now();
+    // Recorded drives already contain the snap. Do not double it.
+    if (!putt && play('whoosh', { gain: .82 * k, rate: .89 + power * .22, send: .09 })) return;
+    burst(.064, { f0: 1850, f1: 740, q: .85, gain: .25 * k, attack: .003, t0 });
+    partial(rnd(320, 390), .078, .065 * k, { f1: 240, t0 });
+    burst(putt ? .19 : .41, { f0: 530 + k * 1110, f1: 250, q: .65, gain: .29 * k, attack: putt ? .025 : .067, t0: t0 + .012 });
+  },
   chains(power = 0.6) { if (!ctx) return; if (play(power < 0.35 ? 'chains_soft' : power > 0.75 ? 'chains_fast' : 'chains_medium') || play('chains', { gain: .55 + .5 * power, rate: .97 + .06 * power })) return;   // one recorded take: a soft putt quieter and a touch lower
     const t0 = now(); chainImpact(t0, .8 + power * .4);
     ring(rnd(400, 440), [1, 2.62], [1, .45], .3, .16, { t0: t0 + .04, send: .4 });   // the chains wrapping into the pole: a hollow tube clank
     const len = chainCascade(t0, Math.round(22 + power * 12), 0.2 + power * .06);
     for (let i = 0; i < 5; i++) ring(rnd(2000, 4000), CHAIN.r, CHAIN.g, rnd(.06, .14), .035 * rnd(.5, 1), { t0: t0 + len + rnd(.05, .6), send: .6, detune: .02 });   // a last few links settling
     trayDrop(t0 + Math.max(0.22, len * 0.55)); },
-  drop() { if (!ctx) return; if (play('tray') || play('chains', { gain: 0.6 })) return; const t0 = now(); chainCascade(t0, 6, 0.12); trayDrop(t0 + 0.08, 1.1); },
+  drop() { if (!ctx) return; if (play('tray')) return; const t0 = now(); trayDrop(t0, .74); },
   // a chain-out glances off the outer links: a narrow plastic crack, the struck outer link's own bright zing, and a few sparse clinks
   // as it deflects away (round 2 of a blind A/B preferred this short glance to a longer, busier one that "sounds like a make")
   chainout() { if (!ctx) return; if (play('chainout')) return; const t0 = now(); burst(0.04, { f0: 2400, f1: 1300, q: 0.8, gain: 0.32, t0 });
@@ -180,14 +192,17 @@ export const sfx = {
     seq.forEach((f, i) => { const t0 = now() + i * 0.12; partial(f, 0.4, 0.13, { t0, send: 0.5 }); partial(f * 4, 0.07, 0.03, { t0, send: 0.3 }); }); },  // marimba-ish
   bad() { if (!ctx) return; if (play('bad')) return; partial(230, 0.35, 0.1, { f1: 140, type: 'triangle', send: 0.3 }); },
   // the group's shouted callouts (ace, eagle, birdie, par, chains, nice, ohh, bad, tree, ob): Gemini TTS takes, no synth fallback
-  voice(kind) { if (ctx) play('voice_' + kind, { gain: 0.8, send: 0.35 }); },
+  voice(kind) {
+    if (!ctx || muted || (now() < nextCall && kind !== 'ace')) return;
+    if (play('voice_' + kind, { gain: .46, send: .14 })) nextCall = now() + 7;
+  },
 };
 
 // Levels for a phone (2026-10-17). Each sound was rendered offline and measured through a small speaker's response (high-pass at
 // 350 Hz, EBU R128 momentary maximum): the chains came out at -21, the applause at -46, the near-miss "ohh" at -50 and a skip or
 // a roll at -54, so on an iPhone the gallery, the misses and the landings were all but silent beside the chains. Each now plays at
 // its place in the mix (chains first, the gallery and the verdicts close behind, impacts under them, UI clicks and rolls lowest).
-const TRIM_DB = { applause: 23, ohh: -1, claps: -4, womp: -4.5, fanfare: 2, whoosh: 1, thud: 3, tree: 10, leaves: 7, splash: 11, band: 1.5, pole: 3, chainout: 10, drop: 5, skip: 22, roll: 6, click: 20 };   // dB
+const TRIM_DB = { applause: 23, ohh: -1, claps: -4, womp: -14, fanfare: -9, whoosh: 0, thud: 3, tree: 10, leaves: 7, splash: 11, band: 1.5, pole: 3, chainout: 10, drop: 5, skip: 7, roll: 2, click: 6 };   // dB
 for (const [k, f] of Object.entries(sfx)) sfx[k] = function (...a) { const prev = trim; trim = prev * 10 ** ((TRIM_DB[k] || 0) / 20); try { return f.apply(this, a); } finally { trim = prev; } };
 
 // (a live 14 s recording, blind and loudness-matched, preferred this bed over one with a leaf-rustle layer following the gusts:
@@ -220,15 +235,29 @@ async function loadSamples() {
     const m = await fetch('assets/manifest.json').then(r => r.ok ? r.json() : null);
     if (!m?.sfx) return;
     // a name maps to one file or to several takes; play() picks a take at random so repeats never sound identical
-    await Promise.allSettled(Object.entries(m.sfx).flatMap(([name, urls]) => [].concat(urls).map(async url => {
-      const buf = await fetch('assets/' + url).then(r => r.ok ? r.arrayBuffer() : null); if (!buf) return;
-      (samples[name] ||= []).push(await ctx.decodeAudioData(buf));
-    })));
+    // Prioritize the first take of each shot sound. Bound decode pressure on the
+    // same phone that just started rendering the flyover.
+    const queue = Object.entries(m.sfx).flatMap(([name, urls]) =>
+      [].concat(urls).map((url, i) => ({ name, url, priority: i + (name.startsWith('voice_') ? 5 : 0) })));
+    queue.sort((a, b) => a.priority - b.priority);
+    async function worker() {
+      while (queue.length) {
+        const { name, url } = queue.shift();
+        try {
+          const response = await fetch('assets/' + url);
+          if (response.ok) {
+            const take = await ctx.decodeAudioData(await response.arrayBuffer());
+            (samples[name] ||= []).push(take);
+          }
+        } catch { /* keep this cue's fallback */ }
+      }
+    }
+    await Promise.all([worker(), worker(), worker()]);
   } catch { /* Optional recordings retain their synth fallback independently. */ }
 }
 // Recordings sit at their own level in the mix (SAMPLE_DB, measured through a phone speaker's response like the synthesis was),
 // not the synthesis trims: chains first, the gallery and the verdicts close behind, landings and whooshes under them.
-const SAMPLE_DB = { chains: 6, chainout: 8, applause: -3, ohh: -11, whoosh: 1, land_grass: 5, land_dirt: 5 };   // dB
+const SAMPLE_DB = { chains: 1, chainout: 2, applause: -6, ohh: -14, whoosh: 0, land_grass: 0, land_dirt: 0 };   // dB
 function play(name, { gain = 1, rate = 1, loop = false, send = 0.25 } = {}) {
   const takes = samples[name]; if (!takes?.length) return false; const b = takes[Math.floor(Math.random() * takes.length)];
   const s = ctx.createBufferSource(); s.buffer = b; s.loop = loop; s.playbackRate.value = rate * (loop ? 1 : rnd(0.97, 1.03));

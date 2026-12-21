@@ -46,7 +46,7 @@ const QUAD_VS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatri
 const _sun = new THREE.Vector3(), _fwd = new THREE.Vector3();
 class LightShafts extends Pass {
   constructor(scene, camera) {
-    super(); this.needsSwap = false; this.scene = scene; this.camera = camera; this.strength = 2.5; this.glare = .2;   // glare round: .5 left a cream disc over the tee's upper-left canopy with no leaf edges in it; the shafts and the sun disc carry the backlight
+    super(); this.needsSwap = false; this.scene = scene; this.camera = camera; this.strength = 1.75; this.glare = .18;   // glare round: .5 left a cream disc over the tee's upper-left canopy with no leaf edges in it; the shafts and the sun disc carry the backlight
     this.a = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }); this.b = this.a.clone();
     const u = this.u = { tDepth: { value: null }, tColor: { value: null }, tMask: { value: null }, uSun: { value: new THREE.Vector2() }, uAspect: { value: 1 }, uTint: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() } };
     const quad = (fragmentShader, extra = {}) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader, depthTest: false, depthWrite: false, ...extra }));
@@ -60,9 +60,18 @@ class LightShafts extends Pass {
       void main(){ vec2 dt=(uSun-vUv)/48.,uv=vUv+dt*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453); float s=0.,cuts=0.,w=1.,last=texture2D(tMask,uv).g;
         for(int i=0;i<48;i++){ vec3 m=texture2D(tMask,uv).rgb; s+=m.r*w; cuts+=abs(m.g-last)*m.b; last=m.g; w*=.965; uv+=dt; }
         gl_FragColor=vec4(vec3(s/48.*clamp((cuts-.8)*.5,0.,1.)),1.); }`);
-    // Second, short march along the same rays: smears the jitter grain of the long one into clean streaks.
-    this.smooth = quad(`uniform sampler2D tMask;uniform vec2 uSun;varying vec2 vUv;
-      void main(){ vec2 dt=(uSun-vUv)/256.; float s=0.; for(int i=0;i<16;i++) s+=texture2D(tMask,vUv+dt*(float(i)-4.)).r; gl_FragColor=vec4(vec3(s/16.),1.); }`);
+    // Spread the same 16 quarter-resolution taps across the ray as well as
+    // along it. The veil stays warm without hard spokes through the basket.
+    this.smooth = quad(`uniform sampler2D tMask;uniform vec2 uSun;uniform float uAspect;varying vec2 vUv;
+      void main(){
+        vec2 dt=(uSun-vUv)/256., across=vec2(-dt.y/uAspect, dt.x*uAspect);
+        float s=0.;
+        for(int i=0;i<16;i++) {
+          float k=float(i), side=mod(k*5.,16.)-7.5;
+          s+=texture2D(tMask,vUv+dt*(k-4.)+across*side*.55).r;
+        }
+        gl_FragColor=vec4(vec3(s/16.),1.);
+      }`);
     // Veiling glare: a sun just behind the leaves still floods the lens round it, whatever the gaps. A broad warm bloom
     // centred on the disc plus a tight core, so the frame shows where the sun sits (the tee's upper left) and the
     // canopy there hazes over, without the shafts' need for open sky. The broad part stays small and tight (it was twice as
@@ -153,7 +162,12 @@ export function postprocessing(renderer, scene, camera, { photographic = false, 
     render(r, write, read) { r.setRenderTarget(write); temporal.resolve(r, read.texture, this.hist.texture); r.setRenderTarget(this.hist); temporal.copy(r, write.texture); } });
   if (taa) composer.insertPass(taa, composer.passes.indexOf(fxaa));
   const grade = new ShaderPass(GRADE); composer.addPass(grade);
-  return { passes: { aerial, shafts, bloom, fxaa, taa, grade }, render: (still = false) => { grade.uniforms.uTime.value = performance.now() / 1000 % 100; if (taa) { taa.enabled = still; fxaa.enabled = !still; } if (composer.readBuffer !== composer.renderTarget2) composer.swapBuffers(); composer.render(); }, resize(w, h) { composer.setPixelRatio(1); composer.setSize(w, h); fxaa.uniforms.resolution.value.set(1 / w, 1 / h); }, dispose() {
+  return { passes: { aerial, shafts, bloom, fxaa, taa, grade }, render: (still = false) => { grade.uniforms.uTime.value = performance.now() / 1000 % 100; if (taa) { taa.enabled = still; fxaa.enabled = !still; } if (composer.readBuffer !== composer.renderTarget2) composer.swapBuffers(); composer.render(); }, resize(w, h, scale = 1) {
+    // Keep aerial perspective, bloom, grading and FXAA. Shed multisampling first on a loaded GPU.
+    const target = composer.renderTarget2;
+    const samples = scale <= .8 ? 0 : scale >= .94 ? 4 : target.samples;
+    if (samples !== target.samples) { target.samples = samples; target.dispose(); }
+    composer.setPixelRatio(1); composer.setSize(w, h); fxaa.uniforms.resolution.value.set(1 / w, 1 / h); }, dispose() {
     for (const p of composer.passes) p.dispose?.(); composer.dispose();   // disposing a target frees its depth texture too
   } };
 }

@@ -1,18 +1,43 @@
 // Thin DOM helpers for the HUD and menus.
-import { DISCS, THROWS } from './physics.js';
+import { DISCS, THROWS, discById } from './physics.js';
+import { flightNumbers } from './bag.js';
 import { icon } from './icons.js';
+import * as U from './units.js';   // every printed distance goes through it (metres or feet, Settings)
 
 for (const el of document.querySelectorAll('[data-icon]')) el.innerHTML = icon(el.dataset.icon);
+// a phone on its side: the aim pill's line rides the swipe hint's plate (ui.css), one legend over the throw chip. The swipe's arrow
+// and words share one box (display: contents elsewhere), so when a long throw's words wrap the legend, the arrow stays with them
+const hintPlate = document.querySelector('#pad .hint');
+if (hintPlate) { const swipe = document.createElement('span'); swipe.className = 'hint-swipe'; swipe.append(...hintPlate.children); hintPlate.append(swipe); hintPlate.insertAdjacentHTML('afterbegin', `<span class="hint-aim">${icon('pan')}Drag to aim</span>`); }
+// and the wind strip docks under the score plate there: the plate's box, measured whenever its size or the viewport changes
+const plate = document.getElementById('top'), dock = () => { const s = document.documentElement.style; s.setProperty('--plate-x', plate.offsetLeft + 'px'); s.setProperty('--plate-y', plate.offsetTop + plate.offsetHeight + 'px'); s.setProperty('--plate-w', plate.offsetWidth + 'px'); };
+if (plate) { new ResizeObserver(dock).observe(plate); addEventListener('resize', dock); }
 const pressed = (button, on) => { button.classList.toggle('on', on); button.setAttribute('aria-pressed', String(on)); };
 export const escapeText = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const $ = id => document.getElementById(id);
 const signed = v => { const s = Math.abs(v).toFixed(1); return (v < 0 && s !== '0.0' ? '−' : '+') + s; };   // the sign follows the printed digits: a -.05 cut-off printed -0.05 as "+0.1", none printed -0.01 as "−0.0"
 // A double tap on a button that swaps screens lands its second tap on whatever the new screen has there (Leave round →
-// Graphics: Desktop on a phone on its side). Clicks inside a screen in its first 350 ms are dropped.
-let shownAt = 0;
-export const show = id => { const el = $(id); if (el?.classList.contains('overlay') && el.classList.contains('hidden')) shownAt = performance.now(); el?.classList.remove('hidden'); };
-document.addEventListener('click', e => { if (performance.now() - shownAt < 350 && e.isTrusted && e.target.closest?.('.overlay')) { e.stopPropagation(); e.preventDefault(); } }, true);
+// Graphics: Desktop on a phone on its side). Suppress just the second tap near
+// the original point. A quick tap elsewhere is a deliberate new selection.
+let screenVersion = 0;
+export const show = id => {
+  const el = $(id);
+  if (el?.classList.contains('overlay') && el.classList.contains('hidden')) screenVersion++;
+  el?.classList.remove('hidden');
+};
+let lastTap = null;
+document.addEventListener('click', e => {
+  if (!e.isTrusted || !e.detail || !e.target.closest?.('.overlay, dialog')) return;
+  const now = performance.now();
+  if (lastTap && lastTap.screen !== screenVersion && now - lastTap.t < 350 &&
+      Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 36) {
+    e.stopPropagation();
+    e.preventDefault();
+    return;
+  }
+  lastTap = { screen: screenVersion, x: e.clientX, y: e.clientY, t: now };
+}, true);
 export const hide = id => $(id)?.classList.add('hidden');
 export function confirmLeave() {
   const dialog = $('leaveDialog');
@@ -25,6 +50,16 @@ export function setConnecting(id, busy) {
   const b = $(id), label = b.querySelector('span:last-child');
   b.disabled = busy; b.setAttribute('aria-busy', String(busy));
   label.textContent = busy ? 'Connecting…' : id === 'btnCreate' ? 'Create a room' : 'Join';
+}
+
+// The gameplay toast lives in the hidden HUD during setup and course changes.
+let errorTimer;
+export function menuError(message = '') {
+  const panel = $('menuError');
+  clearTimeout(errorTimer);
+  panel.textContent = message;
+  panel.hidden = !message;
+  if (message) errorTimer = setTimeout(() => { panel.hidden = true; }, 4500);
 }
 
 let toastTimer = null;
@@ -66,8 +101,17 @@ export function obChoice(onRethrow, onDrop = null) {
 
 export function setPower(p) { const value = Math.max(0, Math.min(1, p)).toFixed(3); if ($('power').style.getPropertyValue('--p') !== value) $('power').style.setProperty('--p', value); const label = p > 0 ? `${Math.round(p * 100)}%` : 'POWER'; if ($('powerLabel').textContent !== label) $('powerLabel').textContent = label; }
 export function gestureTrace(trace) {
-  const svg = $('gestureTrace'); svg.classList.toggle('active', !!trace); if (!trace) return;
+  const svg = $('gestureTrace');
+  document.body.classList.toggle('stroking', !!trace);
+  svg.classList.toggle('active', !!trace); if (!trace) return;
   svg.classList.toggle('invalid', !trace.valid);
+  if (trace.axis) {
+    const rail = svg.querySelector('.trace-scale'), [x, y] = trace.points[0], w = trace.length;
+    const deg = Math.atan2(trace.axis[1], trace.axis[0]) * 180 / Math.PI;
+    rail.setAttribute('transform', `translate(${x} ${y}) rotate(${deg})`);
+    rail.querySelector('line').setAttribute('x2', w);
+    rail.querySelector('path').setAttribute('d', `M${w*.25} -4v8 M${w*.5} -7v14 M${w*.75} -4v8 M${w-6} -9l7 9 -7 9`);
+  }
   const points = trace.points.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
   for (const l of svg.querySelectorAll('polyline')) l.setAttribute('points', points);
   for (const [cls, p] of [['trace-start', trace.points[0]], ['trace-end', trace.points.at(-1)]]) { const c = svg.querySelector('.' + cls); c.setAttribute('cx', p[0]); c.setAttribute('cy', p[1]); }
@@ -77,7 +121,7 @@ export function setHint(throwType, sub) {
   const t = THROWS[throwType];
   const angles = { backhand: 0, backhand_io: 0, backhand_oi: 0, forehand: 180, forehand_io: 180, forehand_oi: 180, blade: 135, tomahawk: 90, scoober: -135, hammer: 45, putt: -90 };
   if (lastHintType !== throwType) { $('hintArrow').style.transform = `rotate(${angles[throwType]}deg)`; lastHintType = throwType; }
-  $('pad').classList.remove('bad'); const hint = `${t.hint[0].toUpperCase()}${t.hint.slice(1)} to throw`; if ($('hintText').textContent !== hint) $('hintText').textContent = hint;
+  $('pad').classList.remove('bad'); const hint = `${t.hint[0].toUpperCase()}${t.hint.slice(1).replace(/ [←→↑↓↖↗↘↙]/, '')} to throw`; if ($('hintText').textContent !== hint) $('hintText').textContent = hint;   // no arrow glyph: the mint arrow beside it already points the way
   if (sub !== undefined && $('hintSub').textContent !== sub) $('hintSub').textContent = sub;
 }
 // The verdict over the result: clapping hands for a good throw, a drooping "womp womp" for a bad one.
@@ -98,10 +142,10 @@ export function releaseTag(power, wobble, pull) {
 export function badSwipe(throwType) { const p = $('pad'); p.classList.remove('bad'); void p.offsetWidth; p.classList.add('bad'); $('hintSub').textContent = `Wrong way — ${THROWS[throwType].hint}`; }   // the swipe's own words (main.js onGesture); the throw chip names the throw, and "Wrong direction — Backhand IO: …" ran past an upright pad
 export function setHud({ hole, par, len, dist, holed, playerName, throwNo, toPar, windText, windDeg, circle, elev }) {
   if (toPar !== undefined) $('toPar').textContent = toPar === 0 ? 'E' : toPar > 0 ? `+${toPar}` : `−${-toPar}`;
-  if (elev !== undefined) $('elevText').textContent = `${signed(elev)} m`;
+  if (elev !== undefined) $('elevText').textContent = U.rise(elev);
   if (hole !== undefined) $('holeLabel').textContent = `HOLE ${hole}`;
-  if (par !== undefined) $('holePar').textContent = `Par ${par} · ${Math.round(len)} m`;
-  if (dist !== undefined) { const label = holed ? 'In the basket' : `${dist.toFixed(dist < 20 ? 1 : 0)} m${circle ? ' · C1' : ''}`; if ($('dist').textContent !== label) { $('dist').textContent = label; $('dist').setAttribute('aria-label', holed ? label : `${label} to basket`); } const pin = `${Math.round(dist)} m`; if ($('pinDist').textContent !== pin) $('pinDist').textContent = pin; }
+  if (par !== undefined) $('holePar').textContent = `Par ${par} · ${U.dist(len)}`;
+  if (dist !== undefined) { const label = holed ? 'In the basket' : `${U.dist(dist, true)}${circle ? ' · C1' : ''}`; if ($('dist').textContent !== label) { $('dist').textContent = label; $('dist').setAttribute('aria-label', holed ? label : `${label} to basket`); } const pin = U.dist(dist); if ($('pinDist').textContent !== pin) $('pinDist').textContent = pin; }
   if (playerName !== undefined) $('playerName').textContent = playerName;
   if (throwNo !== undefined) $('throwLabel').textContent = throwNo;
   if (windText !== undefined) $('windText').textContent = windText;
@@ -115,7 +159,7 @@ export function setShotPlan(plan, suggested = null) {
   if (!plan) return;
   const { range, left, surface, danger, power } = plan;
   $('planLabel').textContent = `SUGGESTED · ${Math.round(power * 100)}% POWER`;
-  $('planRange').textContent = `${range.toFixed(range < 20 ? 1 : 0)} m · ${left.toFixed(left < 20 ? 1 : 0)} m ${danger ? 'after drop' : 'left'}`;
+  $('planRange').textContent = `${U.dist(range, true)} · ${U.dist(left, true)} ${danger ? 'after drop' : 'left'}`;
   $('planSurface').textContent = `${surface} · tree-free estimate`;
   $('shotPlan').classList.toggle('danger', danger);
   $('shotPlan').title = 'Estimated flight with current wind and terrain. Tree collisions can change the landing.';
@@ -143,13 +187,13 @@ export function placePin(x, y, alpha) {
 // suggestion card into it while it shows (ui.css #hud.land-tag). Written only when it changes.
 let landAt = '';
 export function placeLandTag(x, y, on, est = null) {
-  const key = on && est ? `${x.toFixed(1)} ${y.toFixed(1)} ${est.range.toFixed(1)} ${est.left.toFixed(1)} ${est.surface}` : '';
+  const key = on && est ? `${x.toFixed(1)} ${y.toFixed(1)} ${est.range.toFixed(1)} ${est.left.toFixed(1)} ${est.surface} ${U.getUnits()}` : '';
   if (key === landAt) return; landAt = key;
   const el = $('landTag'); el.style.opacity = key ? '1' : '0'; $('hud').classList.toggle('land-tag', !!key);
   if (!key) return;
   el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, 0)`;
-  $('landDist').textContent = `${est.range.toFixed(est.range < 20 ? 1 : 0)} m`;
-  $('landLeft').textContent = est.danger ? est.surface : est.surface === 'Chains' ? 'in the chains' : `${est.left.toFixed(est.left < 20 ? 1 : 0)} m left${est.surface === 'Rough' ? ' · rough' : ''}`;
+  $('landDist').textContent = U.dist(est.range, true);
+  $('landLeft').textContent = est.danger ? est.surface : est.surface === 'Chains' ? 'in the chains' : `${U.dist(est.left, true)} left${est.surface === 'Rough' ? ' · rough' : ''}`;
   el.classList.toggle('danger', !!est.danger);
 }
 const equipmentPickers = { throwRow: 'btnThrowPicker', discRow: 'btnDiscPicker' };
@@ -169,7 +213,7 @@ $('btnUtilities').onclick = e => {
 $('sideBtns').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { closeUtilities(e.detail === 0 && b.id !== 'btnMenu'); if (e.detail !== 0) b.blur(); } });
 $('sideBtns').addEventListener('keydown', e => {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
-  e.preventDefault(); const buttons = [...$('sideBtns').querySelectorAll('button')], i = buttons.indexOf(document.activeElement);
+  e.preventDefault(); const buttons = [...$('sideBtns').querySelectorAll('button')].filter(b => !b.disabled && b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden'), i = buttons.indexOf(document.activeElement);
   const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowUp' ? -2 : e.key === 'ArrowDown' ? 2 : 1;
   buttons[e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : (i + step + buttons.length) % buttons.length]?.focus();
 });
@@ -201,13 +245,17 @@ export function buildThrowButtons(onPick) {
   const row = $('throwRow'); row.innerHTML = '';
   for (const [id, t] of Object.entries(THROWS)) { const b = document.createElement('button'); b.dataset.id = id; b.innerHTML = `${icon(id)}<span>${t.name}</span>`; b.title = `${t.name}: ${t.hint}`; b.onclick = e => { onPick(id); closeEquipment(e.detail === 0); if (e.detail !== 0) b.blur(); }; row.appendChild(b); }
 }
-export function buildDiscChips(onPick) {
+// The bag's eight (bag.js), fast to slow, two rows of four over the disc chip: one tap opens, one picks. Under them the
+// picked disc's class and what it is for, and the caddie's line (play-ui.js setCaddie, which also ticks its chip).
+export function buildDiscChips(onPick, bag = DISCS.map(d => d.id)) {
   const row = $('discRow'); row.innerHTML = '';
-  for (const d of DISCS) { const b = document.createElement('button'); b.dataset.id = d.id; b.innerHTML = `<i class="dot" style="background:${d.color}"></i>${d.id === 'driver' ? 'Driver' : d.id === 'fairway' ? 'Fairway' : d.id === 'mid' ? 'Midrange' : 'Putter'} <span class="muted">${d.speed}|${d.glide}|${d.turn}|${d.fade}</span>`; b.onclick = e => { onPick(d.id); closeEquipment(e.detail === 0); if (e.detail !== 0) b.blur(); }; row.appendChild(b); }
+  for (const d of bag.map(discById)) { const b = document.createElement('button'); b.dataset.id = d.id; b.title = `${d.name}: ${d.type}, ${flightNumbers(d)}`; b.innerHTML = `<i class="dot" style="background:${d.color}"></i><b>${d.name}</b><span class="muted">${flightNumbers(d)}</span>`; b.onclick = e => { onPick(d.id); closeEquipment(e.detail === 0); if (e.detail !== 0) b.blur(); }; row.appendChild(b); }
+  row.insertAdjacentHTML('beforeend', '<p id="discInfo"><b></b><span></span><em id="discCaddie"></em></p>');
 }
 export function selectThrow(id) { for (const b of $('throwRow').children) pressed(b, b.dataset.id === id); setHint(id); $('currentThrow').textContent = THROWS[id].name; $('currentThrowIcon').innerHTML = icon(id); $('btnThrowPicker').setAttribute('aria-label', `Choose throw, current: ${THROWS[id].name}`); }
-export function selectDisc(id) { for (const b of $('discRow').children) pressed(b, b.dataset.id === id); const d = DISCS.find(d => d.id === id); const name = id === 'mid' ? 'Midrange' : id[0].toUpperCase() + id.slice(1); $('currentDisc').textContent = name; $('currentDiscDot').style.background = d?.color || '#fff'; $('btnDiscPicker').setAttribute('aria-label', `Choose disc, current: ${name}`); }
-export function setControlsEnabled(on) { if (!on) closeEquipment(); $('hud').classList.toggle('spectating', !on); $('controls').style.opacity = on ? 1 : 0; $('controls').style.pointerEvents = on ? 'auto' : 'none'; for (const b of $('controls').querySelectorAll('button')) b.disabled = !on; $('pad').classList.toggle('idle', !on); }
+// The chip always shows the disc in hand with its four numbers (speed | glide | turn | fade) where "Disc" stood.
+export function selectDisc(id) { const d = discById(id); for (const b of $('discRow').querySelectorAll('button')) pressed(b, b.dataset.id === id); $('currentDisc').textContent = d.name; $('currentDisc').previousElementSibling.textContent = flightNumbers(d); $('currentDiscDot').style.background = d.color; $('btnDiscPicker').setAttribute('aria-label', `Choose disc, current: ${d.name}, ${d.type}, ${flightNumbers(d)}`); const info = $('discInfo'); if (info) { info.children[0].textContent = `${d.name} · ${d.type}`; info.children[1].textContent = d.use; } }
+export function setControlsEnabled(on) { if (!on) closeEquipment(); $('hud').classList.toggle('spectating', !on); $('controls').style.opacity = on ? 1 : 0; for (const b of $('controls').querySelectorAll('button')) b.disabled = !on; $('pad').classList.toggle('idle', !on); }
 export function setSoundMuted(muted) { for (const b of document.querySelectorAll('.sound-toggle')) { b.classList.toggle('muted-sound', muted); b.setAttribute('aria-pressed', String(muted)); b.title = muted ? 'Unmute sound' : 'Mute sound'; b.setAttribute('aria-label', b.title); } }
 export function waiting(text) { if (text) { $('waiting').textContent = text; show('waiting'); } else hide('waiting'); }
 export function setSeg(id, v) { for (const b of $(id).children) pressed(b, b.dataset.v === String(v)); }
@@ -227,24 +275,35 @@ export function courseMapSVG(def, holes) {
   return s + '</svg>';
 }
 export const courseStats = holes => ({ par: holes.reduce((a, h) => a + h.par, 0), len: Math.round(holes.reduce((a, h) => a + h.len, 0)) });
-export function renderCourseCards(courses, layouts, selectedId, onPick, imgFor) {
+// A course card is its destination art, the numbers a player picks by (par, length, holes, what the course asks of a throw) and
+// the card's own header strip, hole by hole: number, par, length, a drop on the holes with water. bestFor(id): "Best −2", or ''.
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+export function renderCourseCards(courses, layouts, selectedId, onPick, imgFor, bestFor = null) {
   const list = $('courseList'); list.innerHTML = '';
   courses.forEach((c, i) => {
-    const st = courseStats(layouts[i]), b = document.createElement('button'); b.className = 'ccard' + (c.id === selectedId ? ' on' : '');
-    const img = imgFor?.(c.id);
+    const hs = layouts[i], st = courseStats(hs), b = document.createElement('button'); b.className = 'ccard course-card' + (c.id === selectedId ? ' on' : '');
+    const img = imgFor?.(c.id), wet = hs.filter(h => h.ponds.length).length, bends = Object.keys(c.dog || {}).length, best = bestFor?.(c.id);
+    const traits = [wet ? `Water on ${wet}` : 'No water', bends ? plural(bends, 'dogleg') : 'Straight holes', c.wind >= 1.8 ? 'Strong wind' : c.wind > 1 ? 'Some wind' : 'Light wind'];
     pressed(b, c.id === selectedId);
-    b.innerHTML = `<div class="cmap">${img ? `<img src="${img}" alt="">` : courseMapSVG(c, layouts[i])}</div><div class="cinfo"><span class="eyebrow">${c.tag}</span><b>${c.name}</b><span class="muted">Par ${st.par} · ${st.len} m · wind ×${c.wind}</span></div><span class="chev">${icon(c.id === selectedId ? 'check' : 'chevron')}</span>`;
+    b.innerHTML = `<div class="cmap">${img ? `<img src="${img}" alt="">` : courseMapSVG(c, hs)}</div><div class="cinfo"><span class="eyebrow">${c.tag}</span><b>${c.name}</b><span class="cc-nums"><span>Par <b>${st.par}</b></span><span><b>${U.num(st.len)}</b> ${U.getUnits()}</span><span><b>${hs.length}</b> holes</span>${best ? `<span class="cc-best">${escapeText(best)}</span>` : ''}</span><span class="muted">${traits.join(' · ')}</span>`
+      + `<span class="cc-strip" aria-hidden="true">${hs.map((h, j) => `<i${h.ponds.length ? ' class="wet"' : ''}><em>${j + 1}</em><b>${h.par}</b><small>${U.num(h.len)}</small></i>`).join('')}</span></div><span class="chev">${icon(c.id === selectedId ? 'check' : 'chevron')}</span>`;
     b.onclick = () => onPick(c.id); list.appendChild(b);
   });
 }
-// The clubhouse folds the round's options under one line that says the current picks, so nobody opens it just to check.
-const roundSum = () => { const on = id => $(id).querySelector('.on')?.textContent || ''; $('roundSum').textContent = `${on('holesSeg')} holes · ${on('diffSeg')} bots`; };
-$('roundOpts').addEventListener('click', roundSum);   // bubbles after the seg buttons' own handlers have moved .on
-export function setHub({ name, jersey, course, holes, img }) {
-  roundSum();
+// Tab strips (the round report, the career sheet): role=tab buttons with data-tab; arrow keys move, onPick(tab) draws the pane.
+export function tabs(id, onPick) {
+  const el = $(id), list = [...el.querySelectorAll('[data-tab]')];
+  const pick = (tab, tell = true) => { for (const b of list) { const on = b.dataset.tab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; } if (tell) onPick(tab); };
+  for (const b of list) { b.onclick = () => pick(b.dataset.tab);
+    b.onkeydown = e => { if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return; e.preventDefault(); const i = list.indexOf(b), next = e.key === 'Home' ? list[0] : e.key === 'End' ? list.at(-1) : list[(i + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length]; next.click(); next.focus(); }; }
+  return pick;
+}
+export function setHub({ name, jersey, course, holes, img, career, settings }) {
   if (name !== undefined) $('hubName').textContent = name;
   if (jersey) $('hubSwatch').style.background = `linear-gradient(160deg, ${jersey}, ${jersey} 60%, rgba(0,0,0,0.35))`;
-  if (course) { const st = courseStats(holes); $('hubCourse').textContent = course.name; $('hubCourseSub').textContent = `Par ${st.par} · ${st.len} m · ${course.tag.toLowerCase()}`; $('hubMap').innerHTML = img ? `<img src="${img}" alt="">` : courseMapSVG(course, holes); }
+  if (course) { const st = courseStats(holes); $('hubCourse').textContent = course.name; $('hubCourseSub').textContent = `Par ${st.par} · ${U.dist(st.len)} · ${course.tag.toLowerCase()}`; $('hubMap').innerHTML = img ? `<img src="${img}" alt="">` : courseMapSVG(course, holes); }
+  if (career !== undefined) $('hubCareerSub').textContent = career;   // the two doors' own lines: what is behind each, said in its current state
+  if (settings !== undefined) $('hubSettingsSub').textContent = settings;
 }
 const AV_LABELS = { figure: 'Figure', skin: 'Skin tone', hair: 'Hair shape', hairColor: 'Hair colour', headwear: 'Headwear', headwearColor: 'Headwear colour', jersey: 'Shirt', jerseyStyle: 'Shirt style', accent: 'Trim', number: 'Number', shorts: 'Shorts', socks: 'Socks', shoes: 'Shoes', wristband: 'Wristband', build: 'Build', height: 'Height', shades: 'Shades', eyes: 'Eyes', eyeColor: 'Eye colour', brows: 'Brows', nose: 'Nose', mouth: 'Mouth', facialHair: 'Facial hair', glasses: 'Glasses', hand: 'Throwing hand' };
 const AV_GROUPS = { face: ['eyeColor', 'facialHair', 'glasses'], hair: ['hair', 'hairColor', 'headwear', 'headwearColor'], outfit: ['jersey', 'jerseyStyle', 'accent', 'number', 'shorts', 'socks', 'shoes', 'wristband'], body: ['figure', 'skin', 'build', 'height', 'hand'] };
@@ -323,5 +382,6 @@ export function renderScorecard({ players, holes, holeIdx, final, isHost, online
   $('btnScoreNext').innerHTML = `${final ? 'Play again' : 'Next hole'}${icon('arrow')}`;
   const hostOk = !online || isHost;
   $('btnScoreNext').classList.toggle('hidden', !hostOk); $('scoreWait').classList.toggle('hidden', hostOk);
+  $('scoreTabs').classList.add('hidden'); $('score').dataset.tab = 'card';   // the card alone until career.js's report() says this round has stat lines
   hide('hud'); show('score');   // the card replaces the live HUD instead of stacking on it
 }

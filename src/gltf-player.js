@@ -8,7 +8,7 @@ import { rimLight } from './materials.js';
 import { repairPlayerSkinning } from './player-skinning.js';
 import { createPlayerHeadwear } from './player-headwear.js';
 import { createAthleteMotion } from './athlete-motion.js';
-import { bodyMaterial, skinDirect, skinShade, NOISE_GLSL, PORES_GLSL } from './body-material.js';
+import { bodyMaterial, skinDirect, skinShade, NOISE_GLSL, PORES_GLSL, SHAPE } from './body-material.js';
 import { JOINTS, RIGS, readyPose, heroPose, clapPose, dismayPose, mirrorPose, poseAt, keysFor, soleHeights, STANCE_FADE, stanceFade, STANCE_F } from './throw-poses.js';
 
 const HEIGHT = { short: .94, average: 1, tall: 1.06 };
@@ -24,7 +24,7 @@ const REACH = new THREE.Sphere(new THREE.Vector3(0, .95, 0), 1.6);
 // Forearm length: critics read the scan's forearms as "too short for the torso", "stubby". The forearm bones stretch along
 // their length (bone-local y, elbow to wrist); everything mounted on them (the modelled hands, the cuffs, the disc seat and
 // socket) is counter-scaled about the wrist, so the hands keep their size and ride the lengthened wrist rigidly.
-const FORE_LEN = 1.07, HEAD = 1.07;
+const FORE_LEN = 1.07, HEAD = 1.07, HEAD_DROP = .006;
 // Each athlete's shadow is drawn from a proxy, the low-detail body on the same skeleton (both GLBs share the rig and bind), never
 // from the full body the camera sees. Every athlete in a round wears the full body now (main.js upgradeBody), on Mobile subdivided
 // over the arms, and both shadow maps drew it again: ~+60k triangles at the phone tee (+20k at the desktop one) for detail a
@@ -46,7 +46,9 @@ const LIVE = typeof location !== 'undefined' && new URLSearchParams(location.sea
 // scratches across her sash and shoulders. With `skel` (her body), faces are oriented by the mesh itself instead: a flood
 // fill makes each connected piece wind one way across its shared edges, and each piece (her scan is ~4,400 of them, joined
 // at folds) then faces the way most of its area points off the nearest bone. Inward-pointing normals, as the game draws her:
-// 48 % -> 30 % (his 14 %: that measure also counts the armpits, crotch and inner thighs, where the nearest bone misleads, and
+// Cloth and limbs vote face by face: a piece voting as one left whole panels of the jersey lit from inside, dark once a pose
+// opened them. Only the head votes by piece, as her ponytail curves off the bone and has no outward side from it.
+// The piece vote alone took inward normals 48 % -> 30 % (his 14 %: that measure also counts the armpits, crotch and inner thighs, where the nearest bone misleads, and
 // the inner layer of her shirt, which the culling hides).
 function relaxNormals(g, headBone, passes = 3, skel = null) {
   if (g.userData.relaxed) return; g.userData.relaxed = true;
@@ -55,7 +57,7 @@ function relaxNormals(g, headBone, passes = 3, skel = null) {
   const W = key.size, was = new Float32Array(W * 3), acc = new Float32Array(W * 3), head = new Uint8Array(W), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
   for (let i = 0; i < n; i++) { const w = weld[i] * 3; was[w] += nrm.getX(i); was[w + 1] += nrm.getY(i); was[w + 2] += nrm.getZ(i); for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === headBone && sw.getComponent(i, k) > .5) head[weld[i]] = 1; }
-  const side = skel ? orientFaces(pos, idx, weld, W, skel) : null;   // per face: +1 keeps its winding's normal, -1 flips it
+  const side = skel ? orientFaces(g, weld, W, skel) : null;   // per face: +1 keeps its winding's normal, -1 flips it
   const links = Array.from({ length: W }, () => new Set());
   for (let f = 0; f < idx.length; f += 3) {
     const p = [idx[f], idx[f + 1], idx[f + 2]], q = p.map(i => weld[i]);
@@ -77,18 +79,22 @@ function relaxNormals(g, headBone, passes = 3, skel = null) {
 // relaxNormals' face orientation for a scan whose normals cannot be trusted: +1 / -1 per face (see there). The bones' bind
 // segments stand in for the body's axis: spine and neck, collar bones, upper arms and forearms (to the wrist), hips, thighs
 // and shins (to the ankle) and the skull.
-function orientFaces(pos, idx, weld, W, skel) {
+function orientFaces(g, weld, W, skel) {
+  const pos = g.attributes.position, idx = g.index.array, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, armBone = skel.bones.map(b => /^(sh|el)[RL]$/.test(b.name));
+  const on = (i, set) => { let w = 0; for (let k = 0; k < 4; k++) if (set[si.getComponent(i, k)]) w += sw.getComponent(i, k); return w; }, headBone = skel.bones.map(b => b.name === 'head');
   const J = {}; skel.bones.forEach((b, i) => { J[b.name] = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(skel.boneInverses[i]).invert()); });
-  const seg = [['root', 'spine'], ['spine', 'head'], ['spine', 'shL'], ['spine', 'shR'], ['shL', 'elL'], ['shR', 'elR'], ['root', 'hipL'], ['root', 'hipR'], ['hipL', 'knL'], ['hipR', 'knR']].filter(([p, q]) => J[p] && J[q]).map(([p, q]) => [J[p], J[q]]);
-  for (const s of 'LR') { const e = J['el' + s], h = J['sh' + s], k = J['kn' + s]; if (e && h) seg.push([e, e.clone().lerp(h, -.95)]); if (k) seg.push([k, new THREE.Vector3(k.x, .08, k.z)]); }
+  const seg = [['root', 'spine'], ['spine', 'head'], ['spine', 'shL'], ['spine', 'shR'], ['shL', 'elL'], ['shR', 'elR'], ['root', 'hipL'], ['root', 'hipR'], ['hipL', 'knL'], ['hipR', 'knR']].filter(([p, q]) => J[p] && J[q]).map(([p, q]) => [J[p], J[q], q.startsWith('el')]);
+  for (const s of 'LR') { const e = J['el' + s], h = J['sh' + s], k = J['kn' + s]; if (e && h) seg.push([e, e.clone().lerp(h, -.95), true]); if (k) seg.push([k, new THREE.Vector3(k.x, .08, k.z)]); }
   if (J.head) seg.push([J.head, J.head.clone().add(new THREE.Vector3(0, .12, 0))]);
-  const F = idx.length / 3, nf = new Float32Array(F * 3), out = new Float32Array(F), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Vector3(), best = new THREE.Vector3();
+  const F = idx.length / 3, nf = new Float32Array(F * 3), out = new Float32Array(F), hair = new Uint8Array(F), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Vector3(), best = new THREE.Vector3();
   const edges = new Map();
   for (let f = 0; f < F; f++) {
     const i0 = idx[f * 3], i1 = idx[f * 3 + 1], i2 = idx[f * 3 + 2];
     a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1).sub(a); c.fromBufferAttribute(pos, i2).sub(a); b.cross(c); nf[f * 3] = b.x; nf[f * 3 + 1] = b.y; nf[f * 3 + 2] = b.z;
     c.add(a).add(a).add(d.fromBufferAttribute(pos, i1)).divideScalar(3);   // centroid (c held the third corner less the first)
-    let near = Infinity; for (const [p0, p1] of seg) { d.subVectors(p1, p0); const t = Math.max(0, Math.min(1, q.subVectors(c, p0).dot(d) / d.lengthSq())); q.copy(p0).addScaledVector(d, t); const l = c.distanceToSquared(q); if (l < near) { near = l; best.subVectors(c, q); } }
+    // her arms hang against her sides: only cloth that rides an arm measures from its bones, or the side of the chest reads as facing in
+    const arm = on(i0, armBone) + on(i1, armBone) + on(i2, armBone) > 1.5; hair[f] = on(i0, headBone) + on(i1, headBone) + on(i2, headBone) > 1.5;
+    let near = Infinity; for (const [p0, p1, limb] of seg) { if (!limb === arm) continue; d.subVectors(p1, p0); const t = Math.max(0, Math.min(1, q.subVectors(c, p0).dot(d) / d.lengthSq())); q.copy(p0).addScaledVector(d, t); const l = c.distanceToSquared(q); if (l < near) { near = l; best.subVectors(c, q); } }
     out[f] = b.dot(best) / (best.length() || 1);   // area-weighted vote: this face's winding against the outward direction
     const w = [weld[i0], weld[i1], weld[i2]];
     for (let k = 0; k < 3; k++) { const u = w[k], v = w[(k + 1) % 3]; if (u === v) continue; const e = Math.min(u, v) * W + Math.max(u, v); let l = edges.get(e); if (!l) edges.set(e, l = []); l.push(f, u < v ? 1 : 0); }
@@ -100,7 +106,7 @@ function orientFaces(pos, idx, weld, W, skel) {
     if (comp[s] >= 0) continue;
     comp[s] = nc; stack.push(s); members.length = 0; let vote = 0;
     while (stack.length) { const f = stack.pop(); members.push(f); vote += flip[f] ? -out[f] : out[f]; for (let k = 0; k < adj[f].length; k += 2) { const h = adj[f][k]; if (comp[h] < 0) { comp[h] = nc; flip[h] = flip[f] ^ adj[f][k + 1]; stack.push(h); } } }
-    for (const f of members) side[f] = (flip[f] ? -1 : 1) * (vote < 0 ? -1 : 1);
+    for (const f of members) side[f] = (hair[f] ? (flip[f] ? -vote : vote) : out[f]) < 0 ? -1 : 1;
     nc++;
   }
   return side;
@@ -174,7 +180,11 @@ const HOOK = [[.9, .5], [.79, 1.2], [.55, .7]];   // (joint, angle), distal firs
 // disc reaching back across the chest (the old cock held it level only at the end of a forearm dropping ~33°, which the tee
 // camera, above the shoulder, saw as an arm hanging to the hip). Round 12: re-solved with the screen-space stance; round 14
 // re-solved jointly with it again (throw-poses.js STANCE.backhand) so the hand, not the elbow, leads toward the target.
-const GRIP = { rim: -.092, flex: .5, tilt: .6, cock: [-1.375, -.567, -.169], spin: .52, wrist: [.12, -.12], press: .003, chroma: .52, tone: .86, taper: .16,
+// Round 19 c2: since the side-on run-up merge the phone tee camera sat 16° below the seated plate (5° below the drawn disc
+// after main.js's tip): critics saw the underside, a pink stick, with the thumb hidden behind it. The hand and plate now lean
+// 12° toward that camera about seat normal x view (was [-1.375, -.567, -.169]; the forearm and spin untouched): the drawn disc
+// sits level in the world, 7° below the lens, its stamped top and the thumb on it in view
+const GRIP = { rim: -.092, flex: .5, tilt: .6, cock: [-1.532, -.416, -.288], spin: 2.5, wrist: [.12, -.12], press: .003, chroma: .52, tone: .86, taper: .16,
   fingers: [[[.002, -.098, -.029], [.041, .025, .019], [.0098, .009, .008, .0068], [62, 100, 66]], [[.002, -.100, -.009], [.045, .028, .02], [.0102, .0094, .0083, .007], [60, 102, 66]],
     [[.002, -.098, .01], [.042, .026, .02], [.0096, .0088, .0078, .0066], [62, 102, 66]], [[.001, -.091, .027], [.034, .02, .017], [.0084, .0077, .0068, .0058], [66, 104, 66]]],
   thumb: [[-.003, -.012, -.022], [-.007, -.03, -.033], [-.013, -.058, -.043], [-.035, .014, -.048], [-.06, .015, -.044]], thumbR: [.0125, .0118, .0105, .0095, .0082] };   // thumb y after the MCP is relative to the rim
@@ -343,7 +353,14 @@ function handMorphs(mesh, handOffset, lod) {
     // spin (round 19): the hand rolled about the plate's own normal (the disc stays level, its centre moves a few cm). Unrolled,
     // the phone tee camera looked straight down the row of knuckles from the thumb side: the index hid the other three and
     // every critic saw "a mitten" with "no readable fingers on the rim"; rolled, it sees the back of the hand and four fingers
-    // over the rim (tools/build-grip-hand.py --spins previews the measured view)
+    // over the rim (tools/build-grip-hand.py --spins previews the measured view). Round 19 c2: at .52 the fingers still hung
+    // below the plate's near end and the disc ran out of the hand's side ("the disc floating at the wrist instead of gripped");
+    // at .9 the rim runs on behind all four fingers, which cross it and curl under (1.25 ran the plate out both sides).
+    // Round 20: at .9 the plate still ran from the hand back along the forearm, which points at the phone tee lens, so the lens
+    // saw four fingers hanging in front of a disc tucked under the arm ("a fist that does not touch the rim, the disc glued under
+    // the forearm"; DGM's camera sees that same grip side-on). At 2.5 the hand turns about the plate's normal until the plate
+    // reaches out past the fingertips, clear of the arm and the shirt, and the lens sees the rim's end between the thumb on top and
+    // the fingers curling under it (2.3: the fingers hang in front of the rim again; 2.65: the hand edge-on, the thumb hidden)
     const qg = qw.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...GRIP.cock, 'XYZ'))).multiply(new THREE.Quaternion().setFromAxisAngle(_v.set(Math.sin(GRIP.tilt), Math.cos(GRIP.tilt), 0), GRIP.spin));
     // tuck: the scanned hand folds into a small core inside the grip hand's palm
     const taper = v => { const s = taperAt(v.y); v.x = cx + (v.x - cx) * s; v.z = cz + (v.z - cz) * s; return v; };
@@ -604,6 +621,9 @@ export function createGLTFCharacter(avatar) {
   const handed = name => lefty && actions.has(name + '_left') ? name + '_left' : name;
   const mixer = new THREE.AnimationMixer(actor);
   const actions = new Map(src.animations.map(c => [c.name, mixer.clipAction(c)]));
+  // setPutt (main.js setupTurn, src/putt-style.js): the clip a 'putt' is made with from this lie; every way in (setThrow, the grip's
+  // releaseFrame, snap's aim) asks for 'putt' and gets the style, so the stance, the grip and the stroke agree
+  let puttAs = 'putt'; const styled = t => t === 'putt' && actions.has(puttAs) ? puttAs : t;
   let phase = null, fadeFor = .22, throwType = handed('backhand'), active = null, time = idlePhase() * 8, mood = null, previous = null, blend = 1, frameDt = 0, locomotion = null;
   // Aim stance. main.js steers faceDir every frame for the player lining up a throw and for the menu hero; only the player
   // also grips the disc for a throw (holdDisc asks releaseFrame for the selected type), so two steered frames plus a grip
@@ -611,23 +631,47 @@ export function createGLTFCharacter(avatar) {
   // The menu hero, whose disc holdDisc carries outside any throw (carry()), gets the cover-shot pose instead; bystanders,
   // who hold no visible disc, keep the relaxed idle clip rather than raising an empty hand. ponytail: inferred rather than
   // a setStance() call because main.js is shared; add the call if a second consumer needs the state.
-  let aimHit = false, aimFrames = 0, gripHit = false, grips = 0, carryHit = false, carries = 0, readyW = 0, heroW = 0, aimType = 'backhand', clapFor = 0, clapW = 0, dismayW = 0, snapN = 0;
+  let aimHit = false, aimFrames = 0, gripHit = false, grips = 0, carryHit = false, carries = 0, readyW = 0, heroW = 0, aimType = 'backhand', clapFor = 0, clapW = 0, dismayW = 0, dismayT = 9, snapN = 0;
   // The mixer writes a bone only when its sampled value differs from the last one it wrote (PropertyMixer.apply), so while a
   // swipe holds still every bone keeps last frame's overlays and the overlays land on top of them again: the backhand's
   // quarter-turn forearm roll spun the hand 90° a frame late in the windup, the gaze and the leg scale crept. Each update
   // first puts the clip's own value back on any bone the mixer left alone (it still holds exactly what was shown).
   const rigBones = skin.skeleton.bones, clipQ = rigBones.map(b => b.quaternion.clone()), clipP = rigBones.map(b => b.position.clone());
   const shownQ = rigBones.map(() => new THREE.Quaternion(NaN, 0, 0, 0)), shownP = rigBones.map(() => new THREE.Vector3(NaN, 0, 0));
+  const travel = {};
+  // Load the upper body over the plant. The authored clip's hand position
+  // at contact stays exact. The free arm checks the turn, then the back leg follows.
+  function finishThrow(t) {
+    const flick = throwType.startsWith('forehand');
+    if (!flick && !throwType.startsWith('backhand')) return;
+    const side = lefty ? -1 : 1, turn = flick ? side : -side;
+    const load = smooth(.08, .39, t) * (1 - smooth(.41, .62, t));
+    const wrap = smooth(.62, .8, t) * (1 - .65 * smooth(.83, 1, t));
+    const trail = smooth(.67, .86, t) * (1 - .8 * smooth(.89, 1, t));
+    joints.spine.rotateY(turn * (.12 * load - .16 * wrap));
+    joints.spine.rotateZ(turn * (.07 * load + .09 * wrap));
+    joints.spine.rotateX(-.095 * wrap);
+    joints.head.rotateY(-turn * (.09 * load - .12 * wrap));
+    joints[lefty ? 'shR' : 'shL'].rotateX(.18 * load - .23 * wrap);
+    forearm.rotateY(turn * (flick ? .15 : .075) * load);
+    const rear = (flick !== lefty) ? 'R' : 'L';
+    joints['kn' + rear].rotateX(-.23 * trail);
+    joints['hip' + rear].rotateZ(turn * .105 * trail);
+  }
   function unstale() { rigBones.forEach((b, i) => {
     if (b.quaternion.equals(shownQ[i])) b.quaternion.copy(clipQ[i]); else clipQ[i].copy(b.quaternion);
     if (b.position.equals(shownP[i])) b.position.copy(clipP[i]); else clipP[i].copy(b.position);
   }); }
   const remember = () => rigBones.forEach((b, i) => { shownQ[i].copy(b.quaternion); shownP[i].copy(b.position); });
   // the clips carry scale tracks too (all 1): every path through the mixer ends here, so the stretch is put back each time
-  // his head, with its bone (at the neck's base, so the neck grows longer with it; body-material.js uFit slims it): both g19
-  // critics read "a small head and thick neck" on a torso too broad for it. Hats and glasses ride the bone and grow with it
-  const headScale = female ? 1 : HEAD;
-  function settle() { if (legScale !== 1) joints.root.position.y = rootRestY + (joints.root.position.y - rootRestY) * legScale; joints.elR.scale.y = FORE_LEN; if (joints.elL) joints.elL.scale.y = FORE_LEN; joints.head?.scale.setScalar(headScale); group.updateMatrixWorld(true); }
+  // his head, with its bone (at the neck's base, so the neck grows longer and thicker with it): both g19
+  // critics read "a small head and thick neck" on a torso too broad for it. Hats and glasses ride the bone and grow with it.
+  // The bone sits HEAD_DROP lower (every clip keys it at its bind offset): the grown neck's ~8 mm of extra length read "a long
+  // bare neck, the head floats" (g20 round start)
+  const headScale = female ? 1 : HEAD, headY = female || !joints.head ? null : joints.head.position.y - HEAD_DROP;   // hers keeps what the shared clips key
+  // his shoulder joints sit SHAPE[0] closer to the spine, with the chest the body shader narrows by that share (round 20)
+  const shX = female ? null : ['shR', 'shL'].map(n => joints[n] && [joints[n], joints[n].position.x * (1 - SHAPE[0])]).filter(Boolean);
+  function settle() { if (legScale !== 1) joints.root.position.y = rootRestY + (joints.root.position.y - rootRestY) * legScale; joints.elR.scale.y = FORE_LEN; if (joints.elL) joints.elL.scale.y = FORE_LEN; joints.head?.scale.setScalar(headScale); if (headY !== null) joints.head.position.y = headY; if (shX) for (const [b, x] of shX) b.position.x = x; group.updateMatrixWorld(true); }
   function blendTo(pose, w, base = null) {   // slerp the bones toward a shared-contract pose: over the mixer output, or over the windup pose the clip was baked from
     // (the mixer skips bones whose value did not change, so a held windup phase is rebuilt from the shared keys instead of read back)
     for (const j of JOINTS) {
@@ -652,7 +696,7 @@ export function createGLTFCharacter(avatar) {
     // disc would sit on it like a tray; rolling the forearm a quarter turn puts the palm against the rim with the thumb on
     // top. The clip's release hand is already thumb-up with the palm trailing, so the roll unwinds through the pull. The set-up
     // stance carries its own forearm (and the grip morph), so the roll grows only as the clip takes over. Cosmetic: the socket ignores roll.
-    const family = phase === null ? aimType : throwType, k = phase === null ? 0 : family.startsWith('xstep') ? smooth(.45, .95, phase) : (1 - cw) * (phase < .45 ? 1 : phase < .6 ? 1 - (phase - .45) / .15 : 0);   // the x-step rolls it in as the arm goes back, so the drive takes over at .35 with it in place
+    const family = phase === null ? aimType : throwType, k = phase === null ? 0 : family.startsWith('xstep') ? smooth(.45, .95, phase) : (1 - cw) * (phase < .5 ? 1 : phase < .62 ? 1 - (phase - .5) / .12 : 0);   // the x-step rolls it in as the arm goes back, so the drive takes over at .35 with it in place; it unwinds with the pull, which starts after the reach-back's peak (.475)
     if (k > 0 && /^(backhand|xstep)/.test(family)) { forearm.quaternion.multiply(_q.setFromAxisAngle(UP, (lefty ? -1 : 1) * k * Math.PI / 2)); group.updateMatrixWorld(true); }
     placeSocket();
   }
@@ -663,18 +707,23 @@ export function createGLTFCharacter(avatar) {
   // way the idle stands. Each leg reaches its foot's spot (reach() below), so the foot carrying him holds still while he rises:
   // left to the grounding, the first foot down stood him on the longer leg at once (the pelvis jumped 3.4 cm in a frame, 7 cm in
   // four) and the planted foot swung ~6 cm with the pelvis's turn.
-  const LEGS = ['hipR', 'knR', 'hipL', 'knL'], planted = LEGS.map(() => new THREE.Quaternion()), clip = LEGS.map(() => new THREE.Quaternion()), legQ = LEGS.map(() => new THREE.Quaternion()),STEP = .6, LIFT = .07, XA = new THREE.Vector3(1, 0, 0);
+  const LEGS = ['hipR', 'knR', 'hipL', 'knL'], planted = LEGS.map(() => new THREE.Quaternion()), clip = LEGS.map(() => new THREE.Quaternion()), STEP = .6, LIFT = .07, XA = new THREE.Vector3(1, 0, 0);
   const DOWN1 = .4, DOWN2 = .74;   // where in the step the first foot lands, and the second
   const SOLE = { L: 0, R: 1 }, foot = () => ({ c: new THREE.Vector3(), n: 0, s: 0, f: 0 }), start = { R: foot(), L: foot() }, end = { R: foot(), L: foot() };   // athlete-motion's shoe index; each shoe where the step starts and ends
   // a shoe as it stands now: its sole's centre (c) and the body height that would put it down (n); then, with the body at height
   // y, that centre's height over the shoe's lowest point (s) and how far that point is off the ground (f)
   const measure = (k, o) => { o.n = motion.sole(SOLE[k], o.c); return o; };
   const stand = (o, y) => { o.c.y += y - actor.position.y; o.f = Math.max(0, y - o.n); o.s = o.c.y - groundAt(o.c.x, o.c.z) - .012 - o.f; };
-  let replant = STEP, lead = 'R', startY = 0, groundAt = null;
+  let replant = STEP, stepFor = STEP, lead = 'R', startY = 0, groundAt = null;   // stepFor: the re-plant runs on to the end of a PUTT_RELAX fade
+  const relaxLegs = LEGS.map(() => new THREE.Quaternion()), relaxRoot = new THREE.Quaternion(), _qr = new THREE.Quaternion(); let relaxRootY = 0;   // the idle alone while PUTT_RELAX eases (sample)
   function step() {   // the re-plant's legs: athlete-motion calls it after its cross-fades, before it stands the body on them
     replant += frameDt; const u = Math.min(1, replant / STEP);
     LEGS.forEach((n, i) => joints[n].quaternion.copy(clip[i])); joints.hipR.updateMatrixWorld(true); joints.hipL.updateMatrixWorld(true);
+    // while PUTT_RELAX eases, the step ends where the idle's own pelvis puts its feet; the legs reach there from the eased one
+    const easing = previous && fadeFor > .22, ry = joints.root.position.y;
+    if (easing) { _qr.copy(joints.root.quaternion); joints.root.quaternion.copy(relaxRoot); joints.root.position.y = rootRestY + (relaxRootY - rootRestY) * legScale; joints.root.updateMatrixWorld(true); }
     const top = Math.max(measure('R', end.R).n, measure('L', end.L).n); stand(end.R, top); stand(end.L, top);   // the idle's own legs, stood on the ground: where the step ends
+    if (easing) { joints.root.quaternion.copy(_qr); joints.root.position.y = ry; joints.root.updateMatrixWorld(true); }
     // he rises while the second foot steps, as high as the first foot's leg holds him (the idle may rest that one, shorter), and
     // the rest as his weight settles onto the second, the way the idle stands
     const held = top - end[lead].f; actor.position.y = startY + (held - startY) * smooth(.25, .82, u) + (top - held) * smooth(.7, 1, u); actor.updateMatrixWorld(true);
@@ -715,16 +764,22 @@ export function createGLTFCharacter(avatar) {
     const action = actions.get(name); if (!action) return;
     if (active !== action) {
       if (phase === null && active && groundAt && !/^(idle|celebrate|slump|walk|practice)/.test(active.getClip().name)) {   // still the pose shown last frame
-        LEGS.forEach((n, i) => planted[i].copy(joints[n].quaternion)); replant = 0; group.updateMatrixWorld(true); startY = actor.position.y;
+        LEGS.forEach((n, i) => planted[i].copy(joints[n].quaternion)); replant = 0; stepFor = Math.max(STEP, fadeFor); group.updateMatrixWorld(true); startY = actor.position.y;
         for (const k of ['R', 'L']) stand(measure(k, start[k]), startY);
         lead = start.R.n < start.L.n ? 'R' : 'L'; }   // the higher foot: it would stand on the ground with the body lower
       previous?.stop(); previous = active; active = action; blend = phase === null ? 0 : 1; action.reset().setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true; action.play(); }
     blend = Math.min(1, blend + frameDt / fadeFor); const w = fadeFor > .22 ? blend * blend * (3 - 2 * blend) : blend; active.setEffectiveWeight(w); previous?.setEffectiveWeight(1 - w); if (blend === 1) { previous?.stop(); previous = null; fadeFor = .22; }
-    action.paused = true; action.time = THREE.MathUtils.clamp(at, 0, action.getClip().duration - .00001); mixer.update(0);
-    // the putt's relax (PUTT_RELAX) is the arm and chest's: the legs keep the .22 s fade, so the re-plant (step) walks them into the
-    // idle's own stance by its end instead of a stance still fading after it (the feet then glid the last ~40 % of the way)
-    if (previous && fadeFor > .22) { const wl = Math.min(1, blend * fadeFor / .22); active.setEffectiveWeight(wl); previous.setEffectiveWeight(1 - wl); mixer.update(0); LEGS.forEach((n, i) => legQ[i].copy(joints[n].quaternion));
-      active.setEffectiveWeight(w); previous.setEffectiveWeight(1 - w); mixer.update(0); LEGS.forEach((n, i) => joints[n].quaternion.copy(legQ[i])); }
+    action.paused = true; action.time = THREE.MathUtils.clamp(at, 0, action.getClip().duration - .00001);
+    // PUTT_RELAX eases the arm off the line for 1.1 s, but the re-plant has to step to the idle's own stance, not to the half-
+    // relaxed one: stepping onto the eased legs, the landed feet slid on with the fade for another half second. So while it
+    // eases, the idle is also posed alone once for its legs and pelvis (relaxLegs, relaxRoot), the step's end
+    if (previous && fadeFor > .22 && replant < stepFor) {
+      active.setEffectiveWeight(1); previous.setEffectiveWeight(0); mixer.update(0);
+      LEGS.forEach((n, i) => relaxLegs[i].copy(joints[n].quaternion)); relaxRoot.copy(joints.root.quaternion); relaxRootY = joints.root.position.y;
+      active.setEffectiveWeight(w); previous.setEffectiveWeight(1 - w);
+    }
+    mixer.update(0);
+    if (previous && fadeFor > .22 && replant < stepFor) LEGS.forEach((n, i) => joints[n].quaternion.copy(relaxLegs[i]));   // the step starts from these (clip, update)
   }
   const frames = new Map();
   // Socket frame at the release phase (.62) in the group's own space: the disc grip is derived from it so the disc rides the
@@ -733,7 +788,7 @@ export function createGLTFCharacter(avatar) {
   // family holds the rim in the palm with the plate level across the body (palm side of the wrist, thumb on top, fingers
   // curled under), everything else pinches the rim beyond the fingertips.
   function releaseFrame(t) {
-    const name = actions.has(handed(t)) ? handed(t) : handed('backhand');
+    t = styled(t); const name = actions.has(handed(t)) ? handed(t) : handed('backhand');
     if (phase === null) { aimType = t; gripHit = true; }
     if (frames.has(name)) return frames.get(name);
     const action = actions.get(name); if (!action) return null;
@@ -756,7 +811,7 @@ export function createGLTFCharacter(avatar) {
   const api = {
     group, hand, elbow: forearm, joints, avatar, source: 'glb', lod, releaseFrame, headY: (spec.eyeY || headC[1]) * tall, clips: [...actions.keys()], faceParts: {},   // lod: wears the low-detail body (main.js swaps it once the full one lands)
     setFace(value) { body.setPalette(value); gripSkin(value); hairShow(value); headwear.setFace(value); },
-    setThrow(t) { throwType = actions.has(handed(t)) ? handed(t) : handed('backhand'); }, setPhase(p) { if (p === null || phase === null) kept = false; fadeFor = p === null && phase >= .95 && /^putt/.test(throwType) ? PUTT_RELAX : .22; phase = p; if (p !== null) mood = null; },
+    setPutt(style) { puttAs = style; }, setThrow(t) { t = styled(t); throwType = actions.has(handed(t)) ? handed(t) : handed('backhand'); }, setPhase(p) { if (p === null || phase === null) kept = false; fadeFor = p === null && phase >= .95 && /^putt/.test(throwType) ? PUTT_RELAX : .22; phase = p; if (p !== null) mood = null; },
     // the end of a throw: move the athlete to where the follow-through left him (the travel becomes the group's position), so
     // the idle that follows starts there instead of sliding back to the lie
     keepTravel() { if (phase === null || kept) return; group.updateMatrixWorld(true); const a = joints.root.getWorldPosition(new THREE.Vector3()); joints.root.position.x = rootRestX; joints.root.position.z = rootRestZ; group.updateMatrixWorld(true); const b = joints.root.getWorldPosition(new THREE.Vector3()); group.position.x += a.x - b.x; group.position.z += a.z - b.z; kept = true; },
@@ -769,9 +824,11 @@ export function createGLTFCharacter(avatar) {
     // once. The aim stance used to cross-fade in over ~.3 s after the cut, both feet skating 30-40 cm across the tee into it at
     // every turn's start. aim: the throw he lines up there; the stance shows on the very next frame instead of once faceDir and
     // holdDisc have asked for it (aiming, below), which left one frame of idle after the cut and a 1 m snap of the wrist on the next
-    snap(aim = null) { snapN = 6; motion.snap(); if (aim) { aimHit = gripHit = true; aimFrames = grips = 1; aimType = aim; } },
+    snap(aim = null) { snapN = 6; motion.snap(); if (aim) { aimHit = gripHit = true; aimFrames = grips = 1; aimType = styled(aim); } },
     lookAt: value => motion.lookAt(value),
-    react(kind) { if (kind === 'clap') { clapFor = 2.6; return; } mood = { name: handed(kind), t: 0 }; phase = null; },
+    // the result's reaction: celebrate / slump are clips; a par ('idle') is a short clap of his own, a chain-out or lip-out
+    // ('dismay') the hands going to the head without the slump under them; 'clap' is the gallery's
+    react(kind) { if (kind === 'clap') { clapFor = 2.6; return; } if (kind === 'dismay') { dismayT = 0; return; } if (kind === 'idle') { clapFor = 1.5; mood = null; phase = null; return; } mood = { name: handed(kind), t: 0 }; phase = null; },
     play(name) { if (actions.has(name)) { locomotion = name; phase = null; mood = null; time = 0; } },
     update(dt) {
       frameDt = dt; time += dt; aimFrames = aimHit ? aimFrames + 1 : 0; aimHit = false; grips = gripHit ? grips + 1 : 0; gripHit = false; carries = carryHit ? carries + 1 : 0; carryHit = false;
@@ -790,7 +847,8 @@ export function createGLTFCharacter(avatar) {
       const fade = snapN > 0 ? 1e3 : dt; if (snapN > 0) snapN--;   // just placed (snap()): the stance he takes there shows at once
       readyW = aiming ? Math.min(1, readyW + fade / .22) : runUp() ? 0 : phase !== null && phase <= .5 ? readyW : Math.max(0, readyW - fade / .22);
       heroW = name?.startsWith('idle') && !locomotion && !aiming && carries >= 1 ? Math.min(1, heroW + fade / .35) : Math.max(0, heroW - fade / .35);
-      dismayW = mood?.name.startsWith('slump') ? smooth(0, .28, mood.t) * (1 - smooth(1.15, 1.7, mood.t)) : 0;
+      dismayT += dt; const rue = t => smooth(0, .28, t) * (1 - smooth(1.15, 1.7, t));
+      dismayW = mood?.name.startsWith('slump') ? rue(mood.t) : phase === null && !mood ? rue(dismayT) : 0;
       clapFor = Math.max(0, clapFor - dt); clapW = clapFor > 0 && phase === null && !mood && !aiming ? Math.min(1, clapW + dt / .25) : Math.max(0, clapW - dt / .3);
       // the disc hand hooks round the rim while it holds one (a bystander's hands hang open) and lets go just after release;
       // the free hand keeps half the curl (straight scanned fingers, and a third of the curl, read as a flat paddle; the female scan's mitten shards past a third). In the set-up the
@@ -808,13 +866,14 @@ export function createGLTFCharacter(avatar) {
         restHands[side].visible = !throwingHand || !held;
       }
       overlay();
-      if (phase !== null || aiming || snapN > 0) replant = STEP;   // a new throw, the aim stance or a jump to a new spot take over
-      if (replant < STEP) LEGS.forEach((n, i) => clip[i].copy(joints[n].quaternion));   // the idle's own legs: where the step ends
+      if (phase !== null) finishThrow(phase);
+      if (phase !== null || aiming || snapN > 0) replant = stepFor;   // a new throw, the aim stance or a jump to a new spot take over
+      if (replant < stepFor) LEGS.forEach((n, i) => clip[i].copy(joints[n].quaternion));   // the idle's own legs: where the step ends
       // the pelvis's travel through the throw (rootX/rootZ of the keys), faded in as the clip takes over from the aim stance
       let tx = 0, tz = 0;
-      if (phase !== null && !kept) { const t = poseAt(keysFor(throwType.replace(/_left$/, '')), phase), w = 1 - coilW(); tx = (lefty ? -t.rootX : t.rootX) * w; tz = t.rootZ * w; }
+      if (phase !== null && !kept) { const t = poseAt(keysFor(throwType.replace(/_left$/, '')), phase, travel), w = 1 - coilW(); tx = (lefty ? -t.rootX : t.rootX) * w; tz = t.rootZ * w; }
       joints.root.position.x = rootRestX + tx; joints.root.position.z = rootRestZ + tz;
-      motion.update(dt, phase !== null ? `throw:${throwType}` : mood?.name || (aiming ? `ready:${aimType}` : heroW > .5 ? 'hero' : name || 'idle'), phase, replant < STEP ? step : null);
+      motion.update(dt, phase !== null ? `throw:${throwType}` : mood?.name || (aiming ? `ready:${aimType}` : heroW > .5 ? 'hero' : name || 'idle'), phase, replant < stepFor ? step : null);
       placeSocket(); remember();
     },
     faceDir(dx, dz) { group.rotation.y = Math.atan2(-dx, -dz); aimHit = true; },

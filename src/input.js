@@ -46,7 +46,7 @@ export function setupInput({ sceneEl, padEl, getThrow, onAim, onGesture, onTapSc
       swipe = { id: e.pointerId, el: padEl, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, lastLat: 0, wobble: 0,
         t0: performance.now(), th, length, base, r, trace: [[e.clientX - r.left, e.clientY - r.top]] };
       try { padEl.setPointerCapture?.(e.pointerId); } catch {}
-      onGesture({ state: 'start', progress: 0, lateral: 0, valid: true }); onTrace({ points: swipe.trace, valid: true });
+      onGesture({ state: 'start', progress: 0, lateral: 0, valid: true }); onTrace({ points: swipe.trace, valid: true, axis: th.swipe, length });
     } else if (!aim && aimOK() && (!inPad || swipe || charge)) {
       const el = inPad ? padEl : sceneEl;
       aim = { id: e.pointerId, el, x: e.clientX, y: e.clientY, moved: 0, t: e.timeStamp, touch: e.pointerType !== 'mouse' };
@@ -79,7 +79,7 @@ export function setupInput({ sceneEl, padEl, getThrow, onAim, onGesture, onTapSc
     if (swipe?.id !== e.pointerId) return;
     sample(e, false); const a = swipe, g = analyze(a); swipe = null;
     release(a); onTrace(null);
-    onGesture({ state: (g.progress < .1 && g.valid) || !throwOK() ? 'cancel' : 'end', ...g, wobble: a.wobble, duration: (performance.now() - a.t0) / 1000 });
+    onGesture({ state: (g.progress < .1 && g.valid) || !throwOK() ? 'cancel' : 'end', ...g, wobble: Math.max(0, a.wobble - Math.abs(a.lastLat)), duration: (performance.now() - a.t0) / 1000 });
   }
   function lost(e) { if (swipe?.id === e.pointerId) cancelSwipe(); else if (aim?.id === e.pointerId) cancelAim(); }
   const editing = e => e.target?.closest?.('input,textarea,select,button,[contenteditable="true"],dialog[open]');
@@ -102,10 +102,16 @@ export function setupInput({ sceneEl, padEl, getThrow, onAim, onGesture, onTapSc
     }
   }
   for (const el of [sceneEl, padEl]) {
-    listen(el, 'pointerdown', down, { passive: false }); listen(el, 'pointermove', move, { passive: false });
+    listen(el, 'pointerdown', down, { passive: false });
     listen(el, 'pointerup', up); listen(el, 'pointercancel', lost); listen(el, 'lostpointercapture', lost);
     listen(el, 'contextmenu', e => e.preventDefault());
   }
+  // A WebView may reject capture. Sample owned moves exactly once, even
+  // over a sibling HUD control. Unowned pointer IDs pass through untouched.
+  listen(window, 'pointermove', move, { capture: true, passive: false });
+  // Already handled events have cleared their owner, so bubbling can't fire twice.
+  listen(window, 'pointerup', up, true);
+  listen(window, 'pointercancel', lost, true);
   // A real rotation ends a gesture; the browser bars sliding in and out (a few dozen px) do not.
   let size = [innerWidth, innerHeight];
   const resized = () => { const [w, h] = size; size = [innerWidth, innerHeight]; if ((w > h) !== (innerWidth > innerHeight) || Math.abs(w - innerWidth) > 120) cancel(); };

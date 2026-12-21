@@ -1,29 +1,42 @@
 import * as THREE from 'three';
+import { canResizeScene, createResolutionController } from './resolution.js';
 import { buildCourse, makeRng, COURSES, courseById, courseLayout } from './course.js';
-import { DISCS, THROWS, discById, launch, step, DT, isDone, resultOf, simulate, speedFor, releasePos } from './physics.js';
+import { DISCS, THROWS, discById, launch, step, DT, isDone, resultOf, simulate, speedFor, releasePos, makeGusts, gustPeak } from './physics.js';
+import { loadBag, saveBag, caddie, puttDisc } from './bag.js';
+import { throwStats } from './throw-stats.js';
+import * as playUI from './play-ui.js';
 import { createCharacter, DEFAULT_AVATAR, AVATAR_OPTIONS, randomAvatar } from './player.js';
 import { SHADOW_ONLY } from './gltf-player.js';
 import { loadManifest, asset } from './assets.js';
-import { loadModels, modelStatus, fullBodies, hasFullBody } from './models.js';
+import { warmPlayerSkinning } from './player-skinning.js';
+import { loadModels, modelStatus, fullBodies, hasFullBody, model } from './models.js';
 import { createDiscMesh, setDiscPose } from './disc.js';
 import { clearFraction, pushOut } from './cam-collide.js';
 import { createPuffs } from './puffs.js';
 import { createCelebration } from './celebration.js';
 import { createWindFx } from './wind.js';
+import { puttStyle, puttPref } from './putt-style.js';
 import { createShotGuide } from './shot-guide.js';
-import { suggestPower, basketLine, puttPower } from './shot-planning.js';
+import { suggestPower, basketLine, puttPower, playsLike } from './shot-planning.js';
 import { createFlightTrail } from './flight-trail.js';
 import { createTemporal, ATHLETE_STENCIL, HAND_STENCIL } from './temporal.js';
 import { createAimLine, createAimChevrons } from './aim-line.js';
 import { setupInput } from './input.js';
 import { createCoach } from './coach.js';
 import { planBotThrow } from './bot.js';
+import { verdict } from './hazards.js';
 import { createNet } from './net.js';
 import { icon } from './icons.js';
 import { MAX_PLAYERS, PROTOCOL_VERSION, safeName, roomName, uniqueName, turnKey, lobbyPublic, validateThrowRequest, sanitizeAvatar, safeColor, safeOrder, safeRoom, tokenTag } from './protocol.js';
 import * as UI from './ui.js';
 import { createMatches } from './match.js';
-import { unlock, sfx, setMuted, isMuted, audioState } from './audio.js';
+import { unlock, sfx, setMuted, isMuted, audioState, setVolume } from './audio.js';
+// ui: stats, career, settings and the hole map (their hooks below are each marked `ui:`)
+import { createStats } from './stats.js';
+import { createCareer, report } from './career.js';
+import { createSettings, savedMotion, savedVolume, savedQuality } from './settings.js';
+import { createMinimap } from './minimap.js';
+import * as U from './units.js';
 
 const $ = UI.$;
 const COLORS = ['#ff4d3d', '#2f80ff', '#ffd23f', '#38d47a', '#ff7ad9', '#9b6bff', '#ff8a2b', '#16c2d4', '#ffffff', '#151820', '#8e2440', '#b6e33c'];   // twelve: a full room never repeats a jersey
@@ -57,16 +70,16 @@ const RUNUP = { dur: .8, pull: .15, v0: .45, min: 40, cam: { back: -.9, side: 3.
 // The reach-back, the hips opening ahead of the chest and the wrap read in profile; the flight is not lost: after the wrap it
 // cuts to the running chase.
 // Shader warm-up, bounded: compileAsync polls KHR_parallel_shader_compile, and on a busy GPU (several tabs, an old phone) a program
-// can report incomplete forever and the game sat on its loading screen. After 6 s, carry on: the first frames compile what is left.
+// can report incomplete forever and the game sat on its loading screen. After the warm-up budget, carry on: the first frames compile what is left.
 let warming = null;   // a warm-up in flight: nothing may dispose a material it is polling (compileAsync throws on one and never resolves)
 // compileAsync's own poll throws on a material disposed meanwhile (a player swapped to its full-detail body) and then never
 // resolves; this one polls the same programs and lets a disposed material go.
-const warmShaders = () => {
+const warmShaders = (budget = 1300) => {
   const w = new Promise(resolve => {
     let mats; try { mats = renderer.compile(scene, camera); } catch { resolve(); return; }
     const t0 = performance.now(), check = () => {
       for (const m of mats) { const pr = renderer.properties.get(m).currentProgram; if (!pr || pr.isReady()) mats.delete(m); }
-      if (!mats.size || performance.now() - t0 > 6000) resolve(); else setTimeout(check, 10);
+      if (!mats.size || performance.now() - t0 > budget) resolve(); else setTimeout(check, 10);
     };
     check();
   }).finally(() => { if (warming === w) warming = null; });
@@ -78,10 +91,11 @@ const assetsIdle = (() => { const m = THREE.DefaultLoadingManager, start = m.ite
   m.itemStart = url => { pending++; start(url); }; m.itemEnd = url => { end(url); if (--pending <= 0) { pending = 0; waiters.splice(0).forEach(r => r()); } };
   return (cap = 20000) => pending ? Promise.race([new Promise(r => waiters.push(r)), sleep(cap)]) : Promise.resolve(); })();
 { let shown = 0; THREE.DefaultLoadingManager.onProgress = (url, loaded, total) => {   // a slow phone network sees the wait move
-  const el = document.querySelector('#loading:not(.hidden) .muted'), pct = Math.round(100 * loaded / total);
+  const el = document.querySelector('#loading:not(.hidden) .muted'), pct = Math.round(88 * loaded / total);
   if (el && total > 3 && pct > shown) { shown = pct; el.textContent = `Growing the course… ${pct}%`; } }; }
 const isMobile = matchMedia('(pointer: coarse)').matches || innerWidth < 700;
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const systemReducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let reducedMotion = systemReducedMotion || savedMotion();   // ui: Settings > Motion can ask for it too
 
 const G = {
   phase: 'menu', mode: 'solo', players: [], holeIdx: 0, holeCount: 9, cur: -1, seed: 7,
@@ -94,6 +108,11 @@ const G = {
 };
 try { const saved=JSON.parse(localStorage.getItem('chains.avatar') || '{}');Object.assign(G.avatar,saved);if(saved.glasses==null&&saved.shades)G.avatar.glasses='sport'; G.courseId = localStorage.getItem('chains.course') || 'pine'; } catch { /* private mode */ }
 const saveLocal = (k, v) => { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch { /* ignore */ } };
+G.bag = loadBag();   // play: the eight discs carried (bag.js; localStorage chains.bag)
+// ui: the graphics choice is remembered now, and the stat engine follows the one human whose phone this is (never a bot or a guest)
+G.settings.quality = savedQuality() || G.settings.quality; setVolume(savedVolume());
+const stats = createStats((() => { try { return localStorage; } catch { return null; } })(), COURSES.map(c => c.id)), minimap = createMinimap();
+const statP = () => G.players.find(p => !p.isBot && isMine(p));
 const strHash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
 // ---------- renderer / scene ----------
@@ -106,11 +125,11 @@ renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.A
 // broadcast colour costs a few ALU ops a pixel and no render target; the vignette is a CSS layer (ui.css #vignette).
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) {
   vec3 c = sqrt( clamp( ACESFilmicToneMapping( color ), 0., 1. ) );   // a gamma-2 display space: sqrt and a square instead of two pows a pixel
-  c = clamp( c * vec3( 1.13, 1.08, 1. ) + vec3( 0., .003, .01 ), 0., 1. );   // brighter and warmer than Desktop's gain: no bloom or sun shafts lift it
+  c = clamp( c * vec3( 1.095, 1.08, 1.045 ) + vec3( 0., .003, .01 ), 0., 1. );   // brighter and warmer than Desktop's gain: no bloom or sun shafts lift it
   c = mix( c, c * c * ( 3. - 2. * c ), .28 );
   float l = dot( c, vec3( .2126, .7152, .0722 ) ), lead = clamp( ( c.g - max( c.r, c.b ) ) * 3., 0., 1. );
   c = mix( vec3( l ), c, 1.09 ); c.r += ( c.g - c.r ) * lead * .25;   // 1.04 left Mobile's foliage duller than Desktop's 1.12 grade
-  c *= mix( vec3( .94, .99, 1.06 ), vec3( 1.04, 1., .92 ), smoothstep( .06, .5, l ) );
+  c *= mix( vec3( .94, .99, 1.06 ), vec3( 1.035, 1., .965 ), smoothstep( .06, .5, l ) );
   c = mix( vec3( l ), c, mix( .9, 1., smoothstep( .04, .3, l ) ) ) + vec3( .018, .022, .03 ) * ( 1. - l ) * ( 1. - l ) * ( 1. - l );
   c = max( c, 0. ); return c * c; }`);
 // Alpha-to-coverage cut-outs (leaves, tufts, hair, impostors, banners) ramp over ~2 px centred on the cut, not three's one
@@ -124,11 +143,12 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 const taa = createTemporal();   // temporal.js: jittered, accumulated edges on held frames, both tiers
 const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.2, 1600);
-let post = null, postEnabled = true, resolutionScale = 1, frameAverage = 1/60, frameSamples = 0, lastResolutionChange = 0, slowTime = 0;
+const resolution = createResolutionController(isMobile);
+let post = null, resolutionScale = 1, frameAverage = 1/60;
 const forcedDpr = +new URLSearchParams(location.search).get('dpr') || 0;   // QA: a fixed pixel ratio (e.g. a supersampled ground truth for the aliasing metric)
 const lineMats = [];   // screen-space line materials that need the framebuffer size
 const resize = () => { if (!innerWidth || !innerHeight) return;   // a page opened in a background tab (or a hidden pane) reports 0x0: an aspect of 0/0 poisoned the camera with NaN for good
-  renderer.setPixelRatio(forcedDpr || Math.min(devicePixelRatio, 2, Math.sqrt((isMobile ? 2100000 : 4500000) / (innerWidth * innerHeight))) * resolutionScale); /* phones render at 2x (1.5x on a 3x screen read as soft stair-steps; the 2.1 M pixel cap keeps a 960 x 540 view at exactly 2x, 1.8 M gave 1.86x resampled up to the screen); the frame-budget scaler sheds pixels on slow ones */ renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 0.8 ? 74 : camera.aspect < 1.2 ? 66 : 58; camera.updateProjectionMatrix(); post?.resize(Math.round(innerWidth*renderer.getPixelRatio()),Math.round(innerHeight*renderer.getPixelRatio())); for (const m of lineMats) { m.resolution.set(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); m.uniforms.px.value = renderer.getPixelRatio(); } };   // widths in CSS px: a phone's 2x buffer had halved them
+  renderer.setPixelRatio(forcedDpr || Math.min(devicePixelRatio, 2, Math.sqrt((isMobile ? 2100000 : 4500000) / (innerWidth * innerHeight))) * resolutionScale); /* phones render at 2x (1.5x on a 3x screen read as soft stair-steps; the 2.1 M pixel cap keeps a 960 x 540 view at exactly 2x, 1.8 M gave 1.86x resampled up to the screen); the frame-budget scaler sheds pixels on slow ones */ renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 0.8 ? 74 : camera.aspect < 1.2 ? 66 : 58; camera.updateProjectionMatrix(); post?.resize(Math.round(innerWidth*renderer.getPixelRatio()),Math.round(innerHeight*renderer.getPixelRatio()), resolutionScale); for (const m of lineMats) { m.resolution.set(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); m.uniforms.px.value = renderer.getPixelRatio(); } };   // widths in CSS px: a phone's 2x buffer had halved them
 addEventListener('resize', resize); resize();
 
 let course, world, holes, effects = null;
@@ -179,6 +199,8 @@ function createPlayer({ name, color, isBot = false, difficulty = 'medium', peerI
   marker.visible = false; scene.add(marker);
   return { name, color, isBot, difficulty, peerId, appearance, scores: [], strokes: 0, done: false, lie: [0, 0, 0], lieDist: 0, char, marker, discMesh: null, discId: null };
 }
+// The lie's ring lies on the ground's own slope: held level, the uphill side sank into any bank and a "C" was left.
+function layMarker(m, [x, , z]) { m.position.set(x, world.height(x, z) + .04, z); m.quaternion.setFromUnitVectors(UP, _v.set(...world.normal(x, z))); }
 // Every athlete in a round wears the full-detail body. Only the one on the tee used to: the others stand beside the tee camera and
 // round the basket, where the low-detail body's coarse bake read as broken (r4 phone QA), and rebuilding both bodies at every
 // turn reset whoever had just thrown mid-reaction. Mobile's full bodies land after the round can start (models.js fullBodies):
@@ -260,7 +282,7 @@ function updateFootBlobs() {
   const onCourse = !['menu', 'locker', 'courses'].includes(cam.mode);
   for (const p of G.players) {
     let m = footBlobs.get(p); if (!m) { m = new THREE.Mesh(heroBlob.geometry, footBlobMat); m.scale.setScalar(.5); m.renderOrder = 1; scene.add(m); footBlobs.set(p, m); }
-    m.visible = onCourse && p.char.group.visible; if (!m.visible) continue;
+    m.visible = onCourse && p.char.group.visible; if (!m.visible || p.animationDt > 0) continue;
     const r = p.char.joints?.root ? p.char.joints.root.getWorldPosition(_vBlob) : p.char.group.position, n = world.normal(r.x, r.z);
     m.position.set(r.x, Math.max(world.height(r.x, r.z) + .03, teeMatTop(r.x, r.z) + .01), r.z); m.quaternion.setFromUnitVectors(UP, _v.set(n[0], n[1], n[2]));
   }
@@ -356,22 +378,42 @@ function holdDisc(char, mesh, n, spin, throwType) {
   if (ph > .4 && ph < .62) { const u = Math.min(1, (ph - .4) / .07), k = .7 * u * u * (3 - 2 * u); _nrm.lerp(_gt.set(n[0], n[1], n[2]), k).normalize(); }
   setDiscPose(mesh, [_v.x, _v.y, _v.z], [_nrm.x, _nrm.y, _nrm.z], spin);
 }
-function updateHub() { const i = COURSES.findIndex(c => c.id === G.courseId); UI.setHub({ name: G.avatar.name, jersey: G.avatar.jersey, course: COURSES[i], holes: LAYOUTS[i], img: asset('courses', G.courseId) }); }
-let courseQueue=Promise.resolve(),wantedCourse=null;   // the last course asked for: Play pressed mid-load starts there, not on the one still showing
-function loadCourse(id){wantedCourse=id;courseQueue=courseQueue.catch(()=>{}).then(()=>applyCourse(id));return courseQueue;}
+function updateHub() { const i = COURSES.findIndex(c => c.id === G.courseId); UI.setHub({ name: G.avatar.name, jersey: G.avatar.jersey, course: COURSES[i], holes: LAYOUTS[i], img: asset('courses', G.courseId), career: career.summary(), settings: settings.summary(G.settings.quality) }); }   // ui: the two doors' lines
+let courseQueue = Promise.resolve(), wantedCourse = null;
+function loadCourse(requested) {
+  const id = courseById(requested).id;
+  wantedCourse = id;
+  courseQueue = courseQueue.catch(() => {}).then(() => {
+    if (id === wantedCourse) return applyCourse(id);
+  });
+  return courseQueue;
+}
 async function applyCourse(id) {
   const def = courseById(id); if (course && course.def.id === def.id && course.quality === G.settings.quality) return;
-  const first = !course; if (!first) { UI.fade(true); await sleep(340); }
-  course?.dispose(); post?.dispose(); post = null; postEnabled = true; resolutionScale = 1; slowTime = 0; resize();
-  renderer.toneMapping = toneFor(G.settings.quality); document.body.classList.toggle('gfx-mobile', G.settings.quality === 'low');
-  // Full: HDRI ambient, reflective water and a bloom + grade pass. Lite: same textures, no render targets.
-  effects = G.settings.quality === 'high' ? await import('./effects.js') : null;
+  // Course selection has its own opaque status. Let it paint before rebuilding.
+  const fade = !!course && $('roundPrep').hidden;
+  if (fade) { UI.fade(true); await sleep(340); }
+  try {
+    await rebuildCourse(def);
+  } finally {
+    if (fade) UI.fade(false);
+  }
+}
+async function rebuildCourse(def) {
+  // Keep the current scene usable while the module and sky are in flight.
+  const quality = G.settings.quality;
+  const nextEffects = quality === 'high' ? await import('./effects.js') : null;
   // The sky panorama (course.js skyDome), loaded before the build because the environment fill is prefiltered from the dome. Mobile takes the 2048 copy.
   // Phones only: on Desktop the bloom, shafts and aerial pass blew a sunlit cloud in the tee's canopy gap into a warm smudge
   // (blind check: phone light 4/4, intro 4/4; desktop look 0/4), so Desktop keeps the gradient dome.
-  const panoUrl = G.settings.quality === 'low' && asset('skies', def.id + '-mobile');
+  const panoUrl = quality === 'low' && asset('skies', def.id + '-mobile');
   const pano = panoUrl ? await new THREE.TextureLoader().loadAsync(panoUrl).then(t => Object.assign(t, { colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, minFilter: THREE.LinearFilter, generateMipmaps: false })).catch(() => null) : null;   // magnified almost everywhere, and no mip chain means no seam where the azimuth wraps; null, not false: course.dispose() calls pano?.dispose() (Desktop's false threw and left every later course change on a black screen)
-  course = buildCourse(scene, renderer, { course: def, quality: G.settings.quality, effects, pano });
+  if (def.id !== wantedCourse) { pano?.dispose(); return; }
+  course?.dispose(); course = null;
+  post?.dispose(); post = null; resolutionScale = 1; resolution.restart(); frameAverage = 1/60; resize();
+  renderer.toneMapping = toneFor(quality); document.body.classList.toggle('gfx-mobile', quality === 'low');
+  effects = nextEffects;
+  course = buildCourse(scene, renderer, { course: def, quality, effects, pano });
   if (effects) { post = effects.postprocessing(renderer, scene, camera, { photographic: true }); resize(); }   // no temporal resolve on Desktop (see draw())
   windFx?.dispose(); windFx = createWindFx(scene, course.holes, course.world.height);
   world = course.world; holes = course.holes; course.setHole(0);
@@ -379,20 +421,61 @@ async function applyCourse(id) {
   if (hero) placeHero();
   if (G.phase === 'menu' && hero) updateCamera(10);   // snap the menu camera to the new course
   if (window.__chains) Object.assign(window.__chains, { course, world, holes });
-  if (!first) UI.fade(false);
 }
 
 // ---------- game flow ----------
 let startRun = 0;
+// Yield across paint before a cold skin solve. A hidden host still has to
+// start, even if requestAnimationFrame is suspended by the OS.
+function prepFrame() {
+  if (document.hidden) return Promise.resolve();
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, 100);
+    requestAnimationFrame(() => { clearTimeout(timer); setTimeout(resolve, 0); });
+  });
+}
 async function startGame(config) {
   const run = ++startRun;
+  UI.menuError();
+  const prep = $('roundPrep'), detail = prep.querySelector('b');
+  prep.querySelector('small').textContent = 'Preparing round';
+  detail.textContent = 'Setting up the tee';
+  prep.hidden = false;
+  try {
+    return await prepareRound(config, run, detail);
+  } catch (error) {
+    if (run === startRun) {
+      console.error('Round setup failed', error);
+      toMenu();
+      UI.menuError('Round could not start. Please try again.');
+    }
+    return false;
+  } finally {
+    if (run === startRun) prep.hidden = true;
+  }
+}
+async function prepareRound(config, run, detail) {
   G.phase = 'loading'; G.inbox = []; G.flight = null; G.remoteShot = null; G.pending = null; G.tween = null; G.cur = -1; cam.mode = 'courses';
-  clearPlayers(); await gfxSwitch.catch(() => {}); await loadCourse(config.courseId || wantedCourse || G.courseId);
+  await prepFrame();
+  if (run !== startRun || G.phase !== 'loading') return false;
+  clearPlayers();
+  await gfxSwitch.catch(() => {});
+  if (run !== startRun || G.phase !== 'loading') return false;
+  await loadCourse(config.courseId || wantedCourse || G.courseId);
   if (run !== startRun || G.phase !== 'loading') return false;   // left (or restarted) while the course loaded: no ghost round
   hero.group.visible = false;
   G.sessionId = config.sessionId || crypto.randomUUID(); G.shotSeq = 0; G.lastShotSeq = 0;
   G.seed = course.def.seed; G.holeCount = config.holeCount; G.holeIdx = 0; G.mode = config.mode; G.matchId = config.matchId || null; G.asyncThrows = []; G.order = safeOrder(config.order);
-  const players = G.players = config.players.map((p, i) => createPlayer({ ...p, color: p.color || p.avatar?.jersey || COLORS[i % COLORS.length] }, i));
+  const players = G.players = [];
+  for (const [i, p] of config.players.entries()) {
+    detail.textContent = `Players · ${i + 1} of ${config.players.length}`;
+    if (i > 0) await prepFrame();
+    if (run !== startRun || G.phase !== 'loading') return false;
+    players.push(createPlayer({ ...p, color: p.color || p.avatar?.jersey || COLORS[i % COLORS.length] }, i));
+  }
+  detail.textContent = `Hole ${(config.startHole || 0) + 1} · ${course.def.name}`;
+  await prepFrame();
+  if (run !== startRun || G.phase !== 'loading') return false;
   await warmShaders();
   if (run !== startRun || G.phase !== 'loading') { if (G.players === players) clearPlayers(); return false; }   // a newer start owns G.players now: leave its players alone
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -404,8 +487,11 @@ async function startGame(config) {
 }
 function startHole() {
   const h = holes[G.holeIdx]; course.setHole(G.holeIdx);
+  // ui: a round's first hole (or an invite turn, which picks its match's card up again) opens the stat card; every hole opens a fresh throw list
+  if (G.holeIdx === 0 || !stats.tracking) stats.beginRound({ courseId: G.courseId, holeCount: G.holeCount, mode: G.mode, match: G.matchId, at: G.holeIdx }); stats.beginHole();
   const rng = makeRng(G.seed * 31 + G.holeIdx * 7 + 1);
   const ws = rng() * 3.5 * course.def.wind, wa = rng() * Math.PI * 2; world.wind = [Math.cos(wa) * ws, Math.sin(wa) * ws];
+  world.gust = .2 + .3 * rng();   // play: the hole's gustiness (physics.js makeGusts); runSim seeds each throw's gusts
   const d = [h.basket[0] - h.tee[0], h.basket[1] - h.tee[1]], L = Math.hypot(d[0], d[1]); d[0] /= L; d[1] /= L;
   G.players.forEach((p, i) => {
     p.strokes = 0; p.done = false; p.lie = [h.tee[0], h.teeY, h.tee[1]]; p.lieDist = h.len; p.marker.visible = false;
@@ -416,14 +502,15 @@ function startHole() {
   });
   UI.setHud({ hole: G.holeIdx + 1, par: h.par, len: h.len, dist: h.len, throwNo: 'Tee', playerName: '' });
   UI.setControlsEnabled(false); UI.waiting(null); preview.visible = false;
+  resolution.restart();
   G.phase = 'intro'; G.introT = reducedMotion ? introDur(h) : 0; G.aim.pitch = 0; cam.mode = 'intro'; G.overview = false;
   // Broadcast-style title over the flyover (the HUD is hidden while data-phase is 'intro'; set it now so the HUD never flashes).
-  const title = $('holeTitle'); if (title) { title.firstElementChild.textContent = `Hole ${G.holeIdx + 1}`; title.querySelector('span').textContent = `Par ${h.par} · ${Math.round(h.len)} m`; }
+  const title = $('holeTitle'); if (title) { title.classList.remove('out'); title.firstElementChild.textContent = `Hole ${G.holeIdx + 1}${h.name ? ` · ${h.name}` : ''}`; title.querySelector('span').textContent = `Par ${h.par} · ${U.dist(h.len)}${h.note ? ` · ${h.note}` : ''}`; }   // a signature hole's name and its hazard note (course.js sig)
   document.body.dataset.phase = 'intro';
 }
 function updateWindHud() {
   const [wx, wz] = world.wind, ws = Math.hypot(wx, wz);
-  UI.setHud({ windText: ws < 0.3 ? 'calm' : `${ws.toFixed(1)} m/s`, windDeg: (Math.atan2(wz, wx) - G.aim.yaw) * 180 / Math.PI - 90 });
+  UI.setHud({ windText: ws < 0.3 ? 'calm' : `${U.wind(ws)} · gusts ${U.wind(gustPeak(world.wind, world.gust)).split(' ')[0]}`, windDeg: (Math.atan2(wz, wx) - G.aim.yaw) * 180 / Math.PI - 90 });
 }
 function honorsOrder(hole = G.holeIdx) {   // best score on the previous hole tees first; a tie keeps that hole's own tee order
   const prev = hole - 1, before = prev >= 0 ? honorsOrder(prev) : G.players;
@@ -482,9 +569,10 @@ function setupTurn(idx) {
   p.char.group.position.set(lie[0], world.height(lie[0], lie[2]), lie[2]);
   p.char.setPhase(null);
   parkOthers(idx);
-  p.marker.position.set(lie[0], world.height(lie[0], lie[2]) + 0.04, lie[2]); p.marker.visible = p.strokes > 0;
+  layMarker(p.marker, lie); p.marker.visible = p.strokes > 0;
   // sensible default club for the distance (players can change it)
-  if (dist > 62) { G.throwType = 'backhand'; G.discId = 'driver'; } else if (dist > 34) { G.throwType = 'backhand'; G.discId = 'fairway'; } else if (dist > 15) { G.throwType = 'backhand'; G.discId = 'mid'; } else { G.throwType = 'putt'; G.discId = 'putter'; }
+  { const own = !p.isBot && isMine(p), c = caddie({ dist, bag: own ? G.bag : undefined, wind: world.wind, dir: [Math.cos(G.aim.yaw), Math.sin(G.aim.yaw)], elev: holes[G.holeIdx].basketY - lie[1], rough: world.rough(lie[0], lie[2]) });   // play: the caddie's pick from the bag (bag.js)
+    G.throwType = c.throwType; G.discId = c.discId; playUI.setCaddie(own ? c : null); playUI.setPlaysLike(null); }
   UI.selectThrow(G.throwType); UI.selectDisc(G.discId); ensureDisc(p, G.discId); p.discMesh.visible = true;
   UI.setHud({ dist, circle: dist <= 10, playerName: p.name, throwNo: p.strokes === 0 ? 'Tee shot' : `Throw ${p.strokes + 1}`, elev: holes[G.holeIdx].basketY - lie[1], toPar: p.scores.reduce((s, v, i) => v == null ? s : s + v - holes[i].par, 0) });
   updateWindHud();
@@ -493,10 +581,12 @@ function setupTurn(idx) {
   // a drive watched from the aim camera (a bot's, a guest's) starts at the back of the pad: the athlete waits there for the run-up
   for (const q of G.players) q.runUp = false;
   if (!isMine(p) && dist > RUNUP.min && runUpClear(lie, [Math.cos(G.aim.yaw), Math.sin(G.aim.yaw)])) { p.runUp = true; p.char.setThrow('xstep'); p.char.setPhase(0); }
+  p.char.setPutt?.(puttStyle(dist, isMine(p) ? puttPref() : 'auto'));   // how a putt from here is made (push, spin, step, upshot): src/putt-style.js
   if (fresh) p.char.snap?.(p.runUp ? null : G.throwType);   // already in the stance for the throw picked above (the run-up's standing start is a throw pose)
   if (p.isBot) { UI.setControlsEnabled(false); preview.visible = false; if (iControl(p)) botTurn(p); else UI.waiting(`${p.name} is throwing…`); }
-  else if (isMine(p)) { UI.setControlsEnabled(true); UI.waiting(null); preview.visible = true; if (G.mode === 'local' && G.players.filter(q => !q.isBot).length > 1) UI.toast(`${p.name}'s throw`, `${Math.round(dist)} m to the basket`, 1600); }
+  else if (isMine(p)) { UI.setControlsEnabled(true); UI.waiting(null); preview.visible = true; if (G.mode === 'local' && G.players.filter(q => !q.isBot).length > 1) UI.toast(`${p.name}'s throw`, `${U.dist(dist)} to the basket`, 1600); }
   else { UI.setControlsEnabled(false); preview.visible = false; UI.waiting(`${p.name} is throwing…`); }
+  mapNow();   // ui: the hole map takes the new lie (a bot's or a guest's too; their aim line has no landing estimate)
   if (G.mode === 'online' && G.net?.isHost) G.net.broadcast({ t: 'turn', sessionId: G.sessionId, turn: turnKey(G) });
 }
 async function botTurn(p) {
@@ -552,7 +642,7 @@ function doThrow(pi, o, sim = null) {
   p.char.setThrow(G.throwType); UI.setControlsEnabled(false); preview.visible = false;
 }
 function runSim(params) {
-  const s = launch({ ...params, disc: discById(params.discId) }, world.basket);
+  const s = launch({ ...params, disc: discById(params.discId), gusts: makeGusts(world.wind, world.gust, G.seed * 131 + G.holeIdx * 17 + (G.shotSeq + 1) * 7919) }, world.basket);   // play: this throw's gusts, from the hole and the throw's number (the caller takes ++G.shotSeq next)
   const traj = [], events = []; let i = 0, le = 0;
   const rnd = v => Math.round(v * 1000) / 1000;
   while (!isDone(s) && s.t < 25) {
@@ -562,7 +652,8 @@ function runSim(params) {
   }
   if (!isDone(s)) s.mode = 'rest';
   traj.push([rnd(s.p[0]), rnd(s.p[1]), rnd(s.p[2]), rnd(s.n[0]), rnd(s.n[1]), rnd(s.n[2]), rnd(s.spinRate)]);
-  return { traj, events, result: resultOf(s, world) };
+  const result = resultOf(s, world); world.judge?.(params.pos, traj, result);   // the hole's OB lines, island, mandos and drop zone (hazards.js): ruled here, so the host's result carries it to every client
+  return { traj, events, result };
 }
 // A guest's throw request (or the host's replay of it) can be lost, e.g. over a relay link that dropped while a phone was locked,
 // and the round then waited forever on "Confirming your throw…". Still waiting on the same turn after 7 s, the guest asks for a
@@ -594,14 +685,15 @@ function launchNow() {
     netSend({ t: 'throw', sessionId: G.sessionId, seq, turn: turnKey(G), pi, params, traj: sim.traj, events: sim.events, result: sim.result });
   }
   ensureDisc(p, params.discId); p.discMesh.visible = true; G.lastParams = params;
+  if (sim.traj.length) holdDisc(p.char, p.discMesh, sim.traj[0].slice(3, 6), 0, params.throwType);
   G.flight = { pi, params, traj: sim.traj, events: sim.events, result: sim.result, t: 0, ei: 0, spin: 0, spinRate: 4 + speedFor(params.throwType, params.power) * 3 };
   // the hand lets go a little ahead of (or behind) the physics' release point: the disc leaves the hand where it was drawn and
   // eases onto the flight path over its first .16 s, a few metres out, so neither the hit nor the ribbon jumps
   { const d = p.discMesh.position, q = sim.traj[0], off = q && [d.x - q[0], d.y - q[1], d.z - q[2]]; G.flight.from = off && Math.hypot(...off) < 1.2 ? off : null; }
   G.flight.lock = params.throwType === 'putt' && staysInFrame(sim.traj);   // a putt holds its aim frame into the chains, unless it leaves that frame
   trail.start(discById(params.discId)?.color || "#ffffff", G.flight.lock ? basketPos() : null);   // a putt in its locked frame: a faint wisp (flight-trail.js)
-  G.phase = 'flight'; cam.mode = 'flight'; sfx.whoosh(params.power);
-  if (p.runUp) { cam.mode = 'aim'; G.flight.camAt = .3; }   // a watched run-up keeps its side-on camera through the wrap (Gemini: "the cut at release wipes it out"), then cuts to the chase (.3 flight s = .4 s at CHASE.rate)
+  G.phase = 'flight'; cam.mode = 'flight'; sfx.whoosh(params.power, params.throwType === 'putt');
+  if (p.runUp) { cam.mode = 'aim'; G.flight.camAt = CHASE.at; }   // a watched run-up keeps its side-on camera through the wrap (Gemini: "the cut at release wipes it out") and the follow-through, then glides to the chase (flightCam)
   UI.setHud({ throwNo: `Throw ${p.strokes + 1}` });
 }
 // The putt's locked broadcast frame holds only while the disc stays inside it; a putt thrown long (a missed lag, a putt chosen
@@ -618,7 +710,7 @@ function updateFlight(dt) {
   dt*=f.playbackRate; f.t += dt;
   const fi = f.t * 60, i = Math.min(Math.floor(fi), n - 1), a = f.traj[i], b = f.traj[Math.min(i + 1, n - 1)], u = Math.min(1, fi - i);
   const pos = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
-  if (f.camAt != null && f.t >= f.camAt) { f.camAt = null; if (cam.mode === 'aim') { cam.mode = 'flight'; f.cut = true; } }   // flightCam cuts straight to the running chase
+  if (f.camAt != null && f.t >= f.camAt) { f.camAt = null; if (cam.mode === 'aim') { cam.mode = 'flight'; f.cut = true; f.glide = { t0: f.t, P: cam.pos.clone(), L: cam.look.clone(), F: cam.fov, S: cam.shift }; } }   // the chase starts running where it would be; flightCam glides the lens there from the side-on view
   if (f.from) { const w = Math.max(0, 1 - f.t / .16) ** 2; if (w > 0) for (let k = 0; k < 3; k++) pos[k] += f.from[k] * w; else f.from = null; }
   const nn = [a[3] + (b[3] - a[3]) * u, a[4] + (b[4] - a[4]) * u, a[5] + (b[5] - a[5]) * u];
   if (a.length > 6) f.spinRate = a[6] + (b[6] - a[6]) * u; else f.spinRate *= (1 - 0.12 * dt);   // older peers send six-wide records
@@ -642,6 +734,7 @@ function onFlightEvent(e) {
   if (document.hidden) return;
   const f = G.flight, at = f?.pos, strength = f?.hv ? Math.min(2, Math.hypot(f.hv[0], f.hv[2]) * 60 / 12) : 1;
   if (at && ['land', 'skip', 'flop', 'roll', 'splash'].includes(e)) puffs.burst(at, e, strength, e === 'splash' ? 'water' : SURFACE_AT(at));
+  if (e === 'chains' || e === 'chainout') course.strike(world.basket);
   if (e === 'chains' || e === 'drop') { sfx[e === 'drop' ? 'drop' : 'chains'](G.flight?.params.power ?? .6); UI.toast('Chains!', 'Right in the heart!', 1600); if (G.players?.[f?.pi]?.lieDist > 8) sfx.voice('chains'); return; }   // a tap-in gets no shout
   if ((e === 'chainout' || e === 'band' || e === 'rim') && !G.flight?.result.holed && !G.flight?.missReaction) { if(G.flight)G.flight.missReaction=true;sfx.ohh(); sfx.voice('ohh'); }
   const m = { land: () => sfx.thud(strength, at ? SURFACE_AT(at) : 'grass'), skip: () => sfx.skip(), tree: () => { sfx.tree(); UI.toast('Tree!', '', 900); if (f && !f.treeCall) { f.treeCall = true; sfx.voice('tree'); } }, branch: () => { sfx.leaves(); UI.toast('Kicked by a branch', '', 900); }, chains: () => sfx.chains(), drop: () => sfx.drop(), chainout: () => { sfx.chainout(); UI.toast('Chain out!', 'too hard', 1200); }, band: () => { sfx.band(); UI.toast('Off the band', '', 900); }, pole: () => sfx.pole(), arch: () => { sfx.pole(); UI.toast('Off the arch', '', 900); }, rim:() => { sfx.band(); UI.toast('Off the rim', '', 900); }, splash: () => sfx.splash(), roll: () => sfx.roll(), flop: () => sfx.thud(0.5), ob: () => {} };   // out of bounds: the womp plays with the verdict (resolveThrow)
@@ -651,6 +744,10 @@ function resolveThrow(pi, r, f = null) {
   G.remoteShot = null;
   if (G.mode === 'async' && G.asyncThrows) G.asyncThrows.push({ t: G.lastParams?.throwType, d: G.lastParams?.discId, m: r.thrown, left: r.dist, ob: r.ob, holed: r.holed });
   const p = G.players[pi], h = holes[G.holeIdx];
+  // ui: one stat event per throw of this phone's own player. Any penalised result is OB to the card, whatever the kind; the play
+  // builder's G.lastThrow (disc, throw, speed) is read when it is there, the launch params when it is not
+  const mine = statP() === p, lt = G.lastThrow || {}, discOf = d => (d && typeof d === 'object' ? d.id : d);
+  if (mine) stats.throw({ tee: p.strokes === 0, from: p.lieDist, to: r.dist, thrown: r.thrown, holed: !!r.holed, ob: !!(r.ob || r.penalty || r.mando), fairway: !!r.rest && world.rough(r.rest[0], r.rest[2]) <= .5, disc: discOf(lt.disc) || G.lastParams?.discId, throwType: lt.throwType || G.lastParams?.throwType, speed: lt.speed });
   p.strokes++;
   let title, sub, obFrom = null;
   if (r.holed) {
@@ -664,28 +761,30 @@ function resolveThrow(pi, r, f = null) {
     title = UI.scoreName(p.strokes, h.par); sub = `${p.name} · ${p.strokes} throw${p.strokes > 1 ? 's' : ''}`;
     if (p.strokes <= h.par) { const kind = p.strokes === 1 ? 'ace' : p.strokes - h.par <= -2 ? 'eagle' : p.strokes - h.par === -1 ? 'birdie' : 'par'; sfx.fanfare(kind); sfx.applause(); sfx.voice(kind); }
     if (!reducedMotion && p.strokes <= h.par) { const at = p.char.group.position; celebration.burst([at.x, at.y, at.z], p.strokes === 1 || p.strokes < h.par - 1); }
-  } else if (r.ob) { p.strokes++; obFrom = p.lie; p.lie = r.lie; title = 'Out of bounds'; sub = '+1 penalty · play from where it went out'; }
-  else { p.lie = r.rest; title = r.thrown < 1 ? 'Dropped it' : `${Math.round(r.thrown)} m · ${world.rough(r.rest[0], r.rest[2]) > .5 ? 'Rough' : 'Fairway'}`; sub = `${r.dist.toFixed(r.dist < 20 ? 1 : 0)} m to the basket${Number.isFinite(r.airTime) ? ` · ${r.airTime.toFixed(1)} s flight` : ''}`; }
+  } else if (r.ob) { p.strokes++; obFrom = p.lie; p.lie = r.lie; [title, sub] = verdict(r); }
+  else { p.lie = r.rest; title = r.thrown < 1 ? 'Dropped it' : `${U.dist(r.thrown)} · ${world.rough(r.rest[0], r.rest[2]) > .5 ? 'Rough' : 'Fairway'}`; sub = `${U.dist(r.dist, true)} to the basket${Number.isFinite(r.airTime) ? ` · ${r.airTime.toFixed(1)} s flight` : ''}`; }
   const pickup = !r.holed && p.strokes >= h.par + 5;   // this throw ends the hole at the cap: never a "nice shot"
   // nice: a long throw that ends near the pin, or a putt or approach from inside 20 m that leaves a tap-in (a 10 m putt sliding 5 m past was cheered)
   // the cheer keeps the throw's numbers (DGM's landing callout is the distance thrown): "Nice shot!" used to replace "61 m · Fairway"
-  if (!r.holed && !r.ob && !pickup && r.thrown > 8 && r.dist < (p.lieDist > 20 ? Math.max(8, p.lieDist * .35) : 2.5)) { sub = `${title} · ${r.dist.toFixed(r.dist < 20 ? 1 : 0)} m to go`; title = 'Nice shot!'; sfx.applause(); sfx.voice('nice'); }
+  if (!r.holed && !r.ob && !pickup && r.thrown > 8 && r.dist < (p.lieDist > 20 ? Math.max(8, p.lieDist * .35) : 2.5)) { sub = `${title} · ${U.dist(r.dist, true)} to go`; title = 'Nice shot!'; sfx.applause(); sfx.voice('nice'); }
   // The gallery's verdict: a good throw gets the group clapping (on screen and the other players on the course), a bad one a
   // sad trombone and the thrower's slump. A chain-out already drew its "ohh" in flight.
   const bad = !r.holed && (pickup || r.ob || r.thrown < 1 || r.dist > p.lieDist + 2 || (p.lieDist > 12 && r.thrown < p.lieDist * .3) || (p.lieDist <= 5 && !f?.missReaction));
   const good = r.holed ? p.strokes <= h.par : title === 'Nice shot!';
   if (good) { UI.react('good'); for (const q of G.players) if (q !== p) q.char.react?.('clap'); }
   else if (bad) { UI.react('bad'); sfx.womp(); sfx.voice(r.ob ? 'ob' : 'bad'); p.char.react?.('slump'); }
+  else if (f?.missReaction) p.char.react?.('dismay');   // a chain-out or lip-out: the hands go to the head
   else if (r.holed) sfx.claps();
   if (pickup) { p.done = true; p.scores[G.holeIdx] = h.par + 6; title = 'Picked up'; sub = `max score for the hole (${h.par + 6})`; }   // a fixed cap, even when the last throw went out of bounds
+  if (mine && p.done && stats.endHole(h.par, p.scores[G.holeIdx])) updateHub();   // ui: the hole is filed into the career at once (and the clubhouse's career line with it)
   p.lieDist = distToBasket(p.lie[0], p.lie[2]);
-  p.marker.position.set(p.lie[0], world.height(p.lie[0], p.lie[2]) + 0.04, p.lie[2]); p.marker.visible = !p.done;
+  layMarker(p.marker, p.lie); p.marker.visible = !p.done;
   const session = G.sessionId, hole = G.holeIdx;
   if (p.done) setTimeout(() => { if (G.sessionId === session && G.holeIdx === hole && p.done && G.players.includes(p)) p.discMesh.visible = false; }, 2500);
   // Out of bounds, your own throw off line: DGM's choice, the drop where it went out (a tap anywhere, or 6 s) or a rethrow from the
   // lie it left, both +1. Bots and online rooms keep the drop (the host's result is the room's; the choice would need a message).
-  const choose = !!obFrom && !p.done && isMine(p) && !p.isBot && G.mode !== 'online';
-  if (choose) sub = '+1 penalty either way';   // the pills under it name the two choices
+  const choose = !!obFrom && r.choice !== false && !p.done && isMine(p) && !p.isBot && G.mode !== 'online';   // r.choice false: a missed mando or island has one lie, its drop zone
+  if (choose) { sub = r.dz ? 'Rethrow, or play from the drop zone' : 'Rethrow, or play from where it went out'; $('btnObDrop').textContent = r.dz ? 'Drop zone' : 'Move to lie'; }   // the pills under it name the two choices
   UI.toast(title, sub, r.holed ? 2400 : choose ? 6000 : 2000); UI.setHud({ dist: p.lieDist, holed: r.holed });
   cam.hold = r.holed ? null : { fov: cam.fov, shift: cam.shift };   // a miss holds the landing shot (or the putt's locked frame); only a holed throw cuts to the reaction
   G.phase = 'result'; cam.mode = 'result';
@@ -694,16 +793,20 @@ function resolveThrow(pi, r, f = null) {
   if (cam.hold) { camera.updateMatrixWorld(); _v.copy(p.char.group.position).y += 1; const near = _v.distanceTo(camera.position) < 9; _v.project(camera); UI.verdictSide(near && _v.z < 1 && Math.abs(_v.x) < 1 ? (_v.x + 1) / 2 : null);   // a thrower standing in the held frame keeps the verdict off him (first: its side sets its width)
     _v.set(r.rest[0], r.rest[1], r.rest[2]).project(camera); UI.verdictAbove(_v.z < 1 && Math.abs(_v.x) < 1 ? (1 - _v.y) / 2 : null); }
   else UI.verdictAbove(null);
+  if (f?.params && f.traj?.length > 1) {   // play: the throw's numbers for the stats system, and the card for anything but a putt (clear of the disc and the basket)
+    G.lastThrow = throwStats(f); camera.updateMatrixWorld(); const b = world.basket, at = q => { _v.set(q[0], q[1], q[2]).project(camera); return _v.z < 1 ? [(_v.x + 1) / 2 * innerWidth, (1 - _v.y) / 2 * innerHeight] : null; };
+    if (f.params.throwType !== 'putt' && r.thrown > 8) playUI.showThrowStats(G.lastThrow, [at(r.rest), at([b.x, b.y, b.z]), at([b.x, b.y + .9, b.z]), at([b.x, b.y + 1.6, b.z])]);
+  }
   // the verdict holds 2.4 s, or until a tap (skipBeat): DGM is aiming again within a second of most landings
   const advance = () => { if (G.skipResult !== advance) return; G.skipResult = null; UI.obChoice(null); if (G.sessionId === session && G.holeIdx === hole && curP() === p && G.phase === 'result') { UI.fade(true); setTimeout(() => { if (G.sessionId === session && G.holeIdx === hole && G.phase === 'result') { nextTurn(); cam.snap = true; } UI.fade(false); }, 320); } };
-  if (choose) UI.obChoice(() => { if (G.skipResult !== advance) return; p.lie = obFrom; p.lieDist = distToBasket(obFrom[0], obFrom[2]); p.marker.position.set(obFrom[0], world.height(obFrom[0], obFrom[2]) + .04, obFrom[2]); UI.setHud({ dist: p.lieDist }); advance(); }, advance);
+  if (choose) UI.obChoice(() => { if (G.skipResult !== advance) return; p.lie = obFrom; p.lieDist = distToBasket(obFrom[0], obFrom[2]); layMarker(p.marker, obFrom); UI.setHud({ dist: p.lieDist }); advance(); }, advance);
   G.skipResult = advance; G.resultAt = performance.now(); setTimeout(advance, choose ? 6000 : 2400);
 }
 // A tap on the course cuts the flyover to the tee, and a verdict short once it has been seen (.6 s). Not online: the host
 // paces a room's turns. Taps on buttons and dialogs are theirs (the swipe pad is idle in both beats, and covers half the glass).
 function skipBeat(e) {
   if (G.mode === 'online' || e.target.closest?.('button,a,input,select,textarea,dialog,.overlay')) return;
-  if (G.phase === 'intro') G.introT = Math.max(G.introT, introDur(holes[G.holeIdx]));   // the white flash it skipped to is gone (a bare cut now): INTRO_FLASH threw here and "Tap to skip" did nothing
+  if (G.phase === 'intro') G.introT = Math.max(G.introT, introDur(holes[G.holeIdx]));   // straight to the dissolve (the old white flash's INTRO_FLASH threw here and "Tap to skip" did nothing)
   else if (G.phase === 'result' && G.skipResult && performance.now() - G.resultAt > 600) G.skipResult();
 }
 function endHole() {
@@ -715,6 +818,7 @@ function endHole() {
   }
   const final = G.holeIdx >= G.holeCount - 1;
   UI.renderScorecard({ players: G.players, holes: holes.slice(0, G.holeCount), holeIdx: G.holeIdx, final, isHost: G.net?.isHost, online: G.mode === 'online', best: final ? personalBest() : null });
+  report(stats, COURSE_IDS);   // ui: the Stats and Highlights tabs, when this phone's player has a card for the round
 }
 // Personal best per course and hole count for the one human on this phone (solo and online rounds; pass & play has several).
 function personalBest() {
@@ -749,14 +853,18 @@ function applyRemoteThrow(m) {   // only called when this client is idle in 'aim
   windUp(p, G.throwType, .7, () => doThrow(m.pi, {}, sim), u => UI.setPower(m.params.power * u));   // the watcher's ring fills to their power, as it does for a bot (it sat on an empty POWER)
 }
 function toMenu() {
+  ++startRun;
+  $('roundPrep').hidden = true;
   if (G.net?.isHost) try { G.net.broadcast({ t: 'closed' }); } catch { /* best effort */ }
   else if (G.net) try { G.net.toHost({ t: 'bye' }); } catch { /* best effort */ }   // left on purpose: the host need not hold the place
   celebration.clear();
   input.cancel(); for (const t of disconnectTimers.values()) clearTimeout(t); disconnectTimers.clear(); deferredNet = [];
   G.sessionId = ''; G.cur = -1; G.nextRequested = null; G.syncing = false; G.room = null; $('online').classList.remove('in-room');
   G.phase = 'menu'; G.flight = null; G.pending = null; G.tween = null; cam.mode = 'menu'; G.inbox = [];
-  clearPlayers(); preview.visible = false; for (const id of ['hud', 'score', 'online', 'setup', 'courses', 'locker']) UI.hide(id); UI.show('menu');
-  hero.group.visible = true; course.setHole(0); placeHero();
+  clearPlayers(); preview.visible = false; for (const id of ['hud', 'score', 'online', 'setup', 'courses', 'locker', 'career', 'settings']) UI.hide(id); UI.show('menu');
+  stats.endRound(); minimap.hide(); updateHub();   // ui
+  hero.group.visible = true;
+  if (course) { course.setHole(0); placeHero(); }
   if (G.net) { G.net.close(); G.net = null; }
   G.mode = 'solo'; G.matchId = null; matches.refreshBadge(); roomMark(null);
 }
@@ -774,14 +882,14 @@ function onAim({ dx, dy, speed = 0, touch = false }) {
 }
 function onGesture(g) {
   const p = curP(); if (!p || p.isBot || !isMine(p)) return;
-  if (g.state === 'start') { if (G.phase !== 'aim') return; G.phase = 'windup'; G.gesture.t = null; G.gesture.rate = 0; p.char.setThrow(G.throwType); p.char.setPhase(0); UI.setHint(G.throwType, 'release to throw'); return; }
+  if (g.state === 'start') { if (G.phase !== 'aim') return; G.phase = 'windup'; G.gesture.lateral = 0; G.gesture.power = 0; G.gesture.t = null; G.gesture.rate = 0; p.char.setThrow(G.throwType); p.char.setPhase(0); UI.setHint(G.throwType, 'release to throw'); return; }
   if (G.phase !== 'windup') return;
   if (g.state === 'move') {
     if (!g.valid) { p.char.setPhase(0); UI.setPower(0); G.gesture.power = 0; G.gesture.t = null; G.gesture.rate = 0; UI.setHint(G.throwType, `Wrong way — ${THROWS[G.throwType].hint}`); return; }
     G.gesture.power = g.progress; G.gesture.lateral = g.lateral; G.previewDirty = true;
     const w = G.gesture, now = performance.now(), ph = g.progress * .5, dt = w.t == null ? 0 : (now - w.t) / 1000;   // the windup's speed under the finger (phase/s, ~50 ms smoothing): the release runs on from it
     if (dt > 0) w.rate += ((ph - w.ph) / dt - w.rate) * Math.min(1, dt / .05); if (w.t == null || dt > 0) { w.t = now; w.ph = ph; }
-    p.char.setPhase(ph); UI.setPower(g.progress);
+    UI.setPower(g.progress);
     const th = THROWS[G.throwType];
     UI.setHint(G.throwType, th.latMode === 'hyzer' ? (g.lateral > 0.08 ? 'hyzer' : g.lateral < -0.08 ? 'anhyzer' : 'flat') : (Math.abs(g.lateral) > 0.08 ? (g.lateral > 0 ? 'aim right' : 'aim left') : 'straight'));
     return;
@@ -804,6 +912,8 @@ function gestureParams(power, lateral) {
   return o;
 }
 const previewWorld = () => ({ ...world, treesNear: () => [], basket: world.basket });
+// ui: the hole map (minimap.js) gets the lie, the aim and, while the guide plans this player's throw, where it lands
+function mapNow() { const p = curP(), h = holes[G.holeIdx], sp = G.shotPreview; if (p && h) minimap.update({ hole: h, idx: G.holeIdx, def: course.def, lie: p.lie, yaw: G.aim.yaw, land: preview.visible && sp?.rest ? sp.rest : null, color: p.color }); }
 function updatePreview() {
   if (!preview.visible) return;
   const now = performance.now();
@@ -815,14 +925,15 @@ function updatePreview() {
   // the ring, readout and power mark go away, so the player's swipe decides it. A drive's swiped ribbon stops at 70% of the
   // flight; a putt's (shot-planning.js basketLine) stops at the basket: idle it meets the chains, swiped it shows that power.
   const charging = G.phase === 'windup', assist = G.throwType !== 'putt' && curP().lieDist > 10, guided = assist && !charging;
-  if (G.previewPower == null) G.previewPower = assist ? suggestPower(gestureParams(.72, 0), previewWorld()) : puttPower(gestureParams(.72, 0), world);
+  if (G.previewPower == null) { G.previewPower = assist ? suggestPower(gestureParams(.72, 0), previewWorld()) : puttPower(gestureParams(.72, 0), world);
+    playUI.setPlaysLike(assist ? playsLike(gestureParams(G.previewPower, 0), world.wind, curP().lieDist, holes[G.holeIdx].basketY - curP().lie[1]) : null, curP().lieDist); }   // play: what the hill and the wind make this lie play like
   const pw = charging ? Math.max(.10, G.gesture.power) : G.previewPower;
   const o = gestureParams(pw, charging ? G.gesture.lateral : 0);
   const r = simulate(o, previewWorld(), { record: true, every: 6, maxT: 12 });
   const estimate = shotGuide.set(r.result, world, G.throwType === 'putt');
   shotGuide.group.visible = guided;
   UI.setShotPlan(guided ? { ...estimate, power: pw } : null, assist ? G.previewPower : null);
-  G.shotPreview = { ...estimate, power: pw, rest: r.result.rest, guided };
+  G.shotPreview = { ...estimate, power: pw, rest: r.result.rest, guided }; mapNow();
   // A drive's ribbon starts 1.5 m out, at his shoulder, instead of slashing across his back. A putt's leaves his hand, depth tested:
   // from behind his shoulder its first metre runs behind his body, so it emerges from him instead of dropping in from the upper
   // right (its first 1.5 m, rising, sat over his head in the putt lens) or painting over him.
@@ -950,8 +1061,8 @@ function aimSpotFor(lie, P, side, putt, halfW) {
   if (top - score0 < .15) best = 0;   // only a real obstruction moves the rig: a leaf card's worth of difference keeps the familiar framing
   aimSpot.key = key; aimSpot.k = best; aimSpot.scores = scores; return best;
 }
-// A watched run-up: the side-on view (RUNUP.cam) through the approach, the hit and the wrap, then a cut to the running chase
-// (launchNow's camAt). It used to dolly round behind him from the hit: square to the line, that swing is a quarter circle in
+// A watched run-up: the side-on view (RUNUP.cam) through the approach, the hit, the wrap and the follow-through, then a glide
+// to the running chase (launchNow's camAt, flightCam's f.glide). It used to dolly round behind him from the hit: square to the line, that swing is a quarter circle in
 // half a second, and its middle frames lost him off the frame's edge with the fairway not yet in view.
 // the run-up lens for a side (sgn > 0: left of the line) `back` m behind the lie, into out; one place, so runCamSpot scores the
 // spot the camera takes
@@ -990,7 +1101,11 @@ function aimFrameBase(lie, d, putt, pos, look) {
   const pitch = (putt ? P.lo ? 0 : Math.max(-4, Math.min(14, Math.min(band - Math.atan2(bh - up, bd), eye - Math.atan2(eh - up, rho)) / DEG)) : P.pitch) - G.aim.pitch;   // drag up = look up
   let yaw = putt ? Math.atan2(side, bd) + Math.sign(fs) * Math.atan((P.x || 0) * vt * camera.aspect) : Math.sign(fs) * P.yaw * DEG;
   if (!putt) {   // a drive's lens turns as far as it must to keep the athlete whole (QA, a portrait phone in the woods: a wide-shoulder spot round a trunk left him cut in half at the edge of the ~15° half-width)
-    const th = Math.atan2(side, back), lim = Math.atan(vt * camera.aspect) - Math.atan(.3 / Math.max(1, rho)) - .5 * DEG;   // the rig's own spots never reach it, so a run-up's dolly ends where it always did
+    // Reserve the outside arm's reach on a narrow forehand. Keep the lens
+    // fixed through the windup, including the part pulled behind the shoulder.
+    const reach = portrait && G.throwType.startsWith('forehand') ? .97 : .3;
+    const th = Math.atan2(side, back);
+    const lim = Math.max(0, Math.atan(vt * camera.aspect) - Math.atan(reach / Math.max(1, rho)) - .5 * DEG);
     yaw = Math.max(th - lim, Math.min(th + lim, yaw));
     // the swipe hint stands ~140 px off the bottom whatever the phone: on a short one (360 x 640) it reached his shins, so the
     // lens slides up until his feet (.84 down) clear it again, as the putt's lens slides; not mid-flyover, which lands here
@@ -1041,12 +1156,25 @@ const INTRO = { back: 20, side: 1.5, up: 7, ahead: 40, lift: 1.5 };   // far eno
 // glides down the fairway (w12 critics: "plunges into the woods at ground level with the heading wandering", "lands against
 // the side of a tree", "never lands on the basket") ~4 m over the turf, under the crowns, riding the ground's humps, the eyes
 // locked on the basket so the heading never swings, each key shifted off the line only where a crown blocks the leg in (and
-// then kept near the last key's shift), to a basket-centred view 6.5 m short of it, held a beat, then a clean cut to the tee.
+// then kept near the last key's shift), to a basket-centred view 6.5 m short of it, held, then a dissolve to the tee.
 // A hole with the event arch on its line flies straight through its opening at that height (r3 m-intro verdicts: climbing
 // 3.5 m over the beam and dropping back under the crowns read as "a cut or teleport" between a close-up of the banner and a
 // low hillside; the white flash over the cut left "a washed-out shot of the player", so the cut is now bare).
 // One centripetal Catmull-Rom in space walked by arc length on one Hermite in time whose start speed is the push-in's at 1.7 s.
-const INTRO_T1 = 1.7, INTRO_HOLD = 1.1, introSpan = h => Math.min(4.6, Math.max(3.8, h.len / 19)), introDur = h => INTRO_T1 + introSpan(h) + INTRO_HOLD;
+// The landing (r3 g20 m-intro verdicts, 0/4: "the last sample is a hard cut back to a close, cropped over-the-shoulder shot of
+// the athlete at the tee while the intro overlay is still up - no hold on the basket"): the basket holds 1.8 s, the title
+// bows out half a second into it so the shot settles clean, then the held frame dissolves (veil, ui.css) into the tee view.
+const INTRO_T1 = 1.7, INTRO_HOLD = 1.8, INTRO_DRIFT = .7, introSpan = h => Math.min(4.6, Math.max(3.8, h.len / 19)), introDur = h => INTRO_T1 + introSpan(h) + INTRO_HOLD;
+// the dissolve: the last flyover frame copied, in the task that drew it (a WebGL canvas is blank to drawImage once composited),
+// to a 2D canvas over the game that fades out while the tee view plays underneath; freed once it has gone
+const veil = Object.assign(document.createElement('canvas'), { id: 'veil' }); veil.setAttribute('aria-hidden', 'true'); canvas.after(veil);
+veil.addEventListener('animationend', () => { veil.width = veil.height = 0; veil.classList.remove('out'); });
+let handBack = false;
+function dissolve() {
+  if (reducedMotion) return;
+  veil.width = canvas.width; veil.height = canvas.height; veil.getContext('2d').drawImage(canvas, 0, 0);
+  veil.classList.remove('out'); void veil.offsetWidth; veil.classList.add('out');   // restart the fade
+}
 const intro = { key: '' };
 function wayAt(h, a) {   // the hole's own line (tee, dogleg, basket) a metres from the tee: [x, z, ux, uz]
   const w = h.way; let i = 0;
@@ -1097,13 +1225,25 @@ function introPath(h, t, pos, look) {
       const x = h.basket[0] - ux * 6.5 + rb[0] * sg, z = h.basket[1] - uz * 6.5 + rb[1] * sg, y = Math.max(h.basketY + 1.9, world.height(x, z) + 1.7);
       const fr = clearFraction(world, B.x, B.y, B.z, x, y, z, .8) - Math.abs(sg) * .02; if (fr > best + .05) { best = fr; P4 = new THREE.Vector3(x, y, z); }
     }
-    K.push(P4);
+    // the landing drift (g21 m-intro verdicts: "frames 7 and 8 are nearly identical, so the hold on the basket eats part of the
+    // sample"): the glide reaches that view still moving and eases on, in and down, to a closer, lower hero shot of the basket that
+    // comes to rest as the hold ends; shortened where a crown or the turf would get in the way, no drift at all if every try does
+    const fw = [h.basket[0] - P4.x, h.basket[1] - P4.z], fl = Math.hypot(fw[0], fw[1]) || 1; let P5 = null;
+    for (const k of [1, .7, .4]) {
+      const x = P4.x + fw[0] / fl * 2.4 * k, z = P4.z + fw[1] / fl * 2.4 * k, y = Math.max(P4.y - .6 * k, world.height(x, z) + 1.2);
+      if (clearFraction(world, P4.x, P4.y, P4.z, x, y, z, .5, 0) > .99 && clearFraction(world, B.x, B.y, B.z, x, y, z, .8) > best - .03) { P5 = new THREE.Vector3(x, y, z); break; }
+    }
+    K.push(P4, P5 || P4.clone().add(new THREE.Vector3(fw[0] / fl * .02, 0, fw[1] / fl * .02)));
     intro.pos = new THREE.CatmullRomCurve3(K, false, 'centripetal'); intro.L1 = L1; intro.B = B;
+    intro.pos.arcLengthDivisions = 60 * (K.length - 1); const ls = intro.pos.getLengths(); intro.L4 = ls[60 * (K.length - 2)]; intro.L = ls[ls.length - 1];   // arc length to P4 (the glide) and on to P5 (the drift)
+    intro.v = (intro.L - intro.L4) / (INTRO_DRIFT * (1 - Math.exp(-INTRO_HOLD / INTRO_DRIFT)));   // the drift's opening speed, m/s: the glide arrives at it
     intro.look = h.way.length > 2 ? new THREE.CatmullRomCurve3([L1, ...Array.from({ length: n }, (_, i) => { const [x, z] = wayAt(h, Math.min(a2 + (aE - a2) * i / n + 25, Lw)); return new THREE.Vector3(x, world.height(x, z) + 1.5, z); }), B], false, 'centripetal') : null;   // a dogleg's eyes follow its bend (locked on the basket they would stare into the woods)
-    intro.m0 = Math.min(1.5, v1 * introSpan(h) / intro.pos.getLength()); intro.key = key;
+    intro.m0 = Math.min(1.5, v1 * introSpan(h) / intro.L4); intro.m1 = intro.v * introSpan(h) / intro.L4; intro.key = key;
   }
-  const s = Math.min(1, (t - INTRO_T1) / introSpan(h)), e = Math.min(1, (s * s * s - 2 * s * s + s) * intro.m0 + s * s * (3 - 2 * s));   // Hermite: leaves at the push-in's speed, settles to rest on the basket
-  intro.pos.getPointAt(e, pos); if (intro.look) intro.look.getPointAt(e, look); else look.lerpVectors(intro.L1, intro.B, THREE.MathUtils.smoothstep(e, 0, .3));   // the eyes slide down the line on to the basket and stay there
+  // Hermite: leaves at the push-in's speed and reaches the basket view at the drift's (m1 on an s^8 term, so the glide is as it was
+  // until its last stretch); the drift then decays to rest over the hold
+  const s = Math.min(1, (t - INTRO_T1) / introSpan(h)), e = Math.min(1, (s * s * s - 2 * s * s + s) * intro.m0 + s * s * (3 - 2 * s) + intro.m1 * s ** 8 * (s - 1)), tau = Math.max(0, t - INTRO_T1 - introSpan(h));
+  intro.pos.getPointAt(Math.min(1, (e * intro.L4 + intro.v * INTRO_DRIFT * (1 - Math.exp(-tau / INTRO_DRIFT))) / intro.L), pos); if (intro.look) intro.look.getPointAt(e, look); else look.lerpVectors(intro.L1, intro.B, THREE.MathUtils.smoothstep(e, 0, .3));   // the eyes slide down the line on to the basket and stay there
   return f0 + (aimFov - f0) * u;
 }
 // Disc flight camera (the critics: "it flies itself into the scenery instead of following the disc"; it used to trail a
@@ -1127,7 +1267,7 @@ function beamCeiling(x, z, floor) {
   return Math.max(y, floor);
 }
 const chaseFov = () => camera.aspect < .8 ? 66 : camera.aspect < 1.2 ? 58 : CHASE.fov;   // an upright phone's 50° (vertical) lens was only ~24° wide: discs left the frame
-const CHASE = { fov: 50, hold: .1, blend: .6, back: 4.5, up: 1.5, lead: 3, lift: .3, land: .45, rate: .75, track: 6 };   // rate: a drive plays at 3/4 speed, a 60 m drive hangs ~2.5 s as a real one does (the physics' 1.9 s read as a dolly shot)
+const CHASE = { fov: 50, hold: .1, blend: .6, back: 4.5, up: 1.5, lead: 3, lift: .3, land: .45, rate: .75, track: 6, at: .37, glide: .36 };   // rate: a drive plays at 3/4 speed, a 60 m drive hangs ~2.5 s as a real one does (the physics' 1.9 s read as a dolly shot)
 // The chase's pull-in sees trunks and crowns only: the built blockers have their own rules (the lens ducks under the arch's beam,
 // beamCeiling, and steps beside its legs, the tents and the flags, the nudge below). A drive skimming the arch's leg 0.4 m off its
 // cover put the segment behind the disc inside the leg's 1.2 m berth, so the pull dragged the lens in to 0.6 m behind the disc and
@@ -1188,8 +1328,9 @@ function flightPlan(f) {
 // A watched run-up hands over late (camAt): by the end of the follow-through the disc is ~20 m down the fairway. The chase used
 // to set off from the tee at rest and needed a second and a half to catch it, the disc a 2 px speck all the way (r4: a desktop
 // host lost a phone guest's drive), and its swoop down the line passed a lens-width from the arch's leg (the host's frame parked
-// on the BIRDIE BREW post) before overshooting into the crown the disc had slowed in. Now it cuts, at the end of the
-// follow-through, to the chase already running where the thrower's own camera is by then: 4.5 m behind the disc, at its speed.
+// on the BIRDIE BREW post) before overshooting into the crown the disc had slowed in. Now, at the end of the
+// follow-through, the chase starts already running where the thrower's own camera is by then: 4.5 m behind the disc, at its
+// speed, and the lens glides onto it from the side-on view (the cut read as "the camera cuts from behind to front").
 function flightCam(f, dt) {
   const D = f.pos, cut = !f.cam && f.cut, c = f.cam || (f.cam = flightPlan(f)), S = THREE.MathUtils.smoothstep;
   if (cut) { c.t0 = f.t - CHASE.hold - CHASE.blend; c.F0 = chaseFov(); c.S0 = 0; if (Math.hypot(f.hv[0], f.hv[2]) > 1e-4) c.dir.set(f.hv[0], 0, f.hv[2]).normalize(); }   // the blends done: no shoulder arc, the chase lens
@@ -1262,7 +1403,16 @@ function flightCam(f, dt) {
   if (wf === 1 && wg < 1 && !c.landCut) { c.landCut = true; cam.snap = true; }
   if (wf > 0) { cam.tPos.lerp(c.LP, wf); cam.tLook.lerp(c.LL, wf); pushOut(world, cam.tPos); }
   cam.tShift = (c.S0 || 0) * (1 - w);   // a long putt leaving its locked frame lets the lens shift go with the move, not in one frame
-  return c.F0 + (chaseFov() - c.F0) * w;   // the aim lens eases out with the move: no zoom-out snap at release
+  const fov = c.F0 + (chaseFov() - c.F0) * w;   // the aim lens eases out with the move: no zoom-out snap at release
+  // g21 (m-throw: "the camera cuts from behind to front"): a watched run-up's side-on view now holds through the follow-through
+  // (CHASE.at flight s, ~.49 s: the m-throw strip's last frame is .43 s after the release) and then glides into the chase
+  // instead of cutting: the chase rig runs from the hand-off as the cut had it, and the lens eases from where the side-on view
+  // stood onto it over CHASE.glide flight s (the eyes on the same ease: led, the first frame of the move already panned ~20 deg)
+  if (!f.glide) return fov;
+  const g = f.glide, e = S(f.t, g.t0, g.t0 + CHASE.glide);
+  cam.tPos.lerpVectors(g.P, cam.tPos, e); cam.tPos.y += Math.sin(Math.PI * e) * .5; pushOut(world, cam.tPos); cam.tLook.lerpVectors(g.L, cam.tLook, e); cam.tShift = g.S * (1 - e);
+  if (e >= 1) f.glide = null;
+  return g.F + (fov - g.F) * e;
 }
 function puttDodge(lie, P) {
   const h = holes[G.holeIdx], key = `${G.holeIdx}:${lie.x.toFixed(2)}:${lie.z.toFixed(2)}`;
@@ -1376,17 +1526,20 @@ function updateCamera(dt) {
 }
 
 // ---------- main loop ----------
-const clock = new THREE.Clock(); let time = 0; const nearFocus = new THREE.Vector3();
+let frameStamp = null, time = 0; const nearFocus = new THREE.Vector3();
 const _gazeTarget = new THREE.Vector3();
 // Open the game with ?fps=1 on a phone to read the real frame rate; the only way to certify the mobile targets.
 const fpsTag = new URLSearchParams(location.search).has('fps') ? document.body.appendChild(Object.assign(document.createElement('div'), { style: 'position:fixed;left:8px;bottom:8px;z-index:99;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;font:600 12px/1.4 system-ui;pointer-events:none' })) : null;
 let fpsNext = 0;
-function loop(background = false) {
+function loop(timestamp = performance.now()) {
   // rAF passes a timestamp; only the explicit boolean true denotes a background tick.
-  background = background === true;
+  const background = timestamp === true;
   if (!background) requestAnimationFrame(loop);
   if (document.hidden && !background) return;
-  const rawDt = clock.getDelta();
+  // Presentation timestamps stay evenly spaced when JS work before our callback varies.
+  const now = background ? performance.now() : timestamp;
+  const rawDt = frameStamp === null ? 0 : Math.max(0, now - frameStamp) / 1000;
+  frameStamp = now;
   // A hidden host's timer fires about once a second: replay all of it in 50 ms steps, or its flights ran at a quarter speed and guests outran it.
   if (background) { for (let left = Math.min(rawDt, 3); left > 1e-4; left -= .05) frame(Math.min(.05, left), rawDt, true); return; }
   frame(Math.min(G.maxDt || .05, rawDt), rawDt, false);
@@ -1396,39 +1549,61 @@ function frame(dt, rawDt, background) {
   time += dt; input.update(dt);
   // Ignore background/paused frames; resolution changes never alter simulation time.
   if(fpsTag&&performance.now()>fpsNext){fpsNext=performance.now()+500;fpsTag.textContent=`${Math.round(1/frameAverage)} fps · ${G.settings.quality==='low'?'Mobile':'Desktop'} · ${Math.round(renderer.getPixelRatio()*100)/100}x · ${innerWidth}×${innerHeight} · sound ${audioState()}${isMuted() ? ' (muted)' : ''}`;}
-  // Hitches over 100 ms (shader compiles, a hole loading) are not load: averaged in, each one stepped the resolution down, and the old
-  // recovery line (13.7 ms) sat under a 60 Hz display's 16.7 ms floor, so phones only ever lost pixels until the round looked 8-bit.
-  if(!document.hidden && rawDt>.004 && rawDt<.1){frameAverage=frameAverage*.96+rawDt*.04;frameSamples++;
-    if(frameSamples>90 && time-lastResolutionChange>2 && !forcedDpr){const old=resolutionScale;
-      if(frameAverage>(isMobile?1/30:1/50))resolutionScale=Math.max(.6,resolutionScale-.08);   // phones hold 30 fps, desktops 50
-      else if(frameAverage<(isMobile?1/40:1/57))resolutionScale=Math.min(1,resolutionScale+.04);
-      if(old!==resolutionScale){resize();lastResolutionChange=time;}
-    }
-    slowTime = frameAverage > 1/48 && resolutionScale <= .62 ? slowTime + dt : Math.max(0, slowTime - dt);
-    if (slowTime > 6 && post && postEnabled) { postEnabled = false; slowTime = 0; UI.toast('Graphics adjusted', 'Keeping your round smooth', 1600); }
+  // Require sustained pressure. Ignore shader hitches and defer buffer reallocations
+  // until the stroke and chase have finished. Recovery needs several seconds of headroom.
+  if (!background && rawDt > .004 && rawDt < .1 && !document.hidden) {
+    frameAverage += (rawDt - frameAverage) * (1 - Math.exp(-rawDt / .55));
+    const canResize = !forcedDpr && canResizeScene(G);
+    const next = resolution.sample(rawDt, frameAverage, resolutionScale, canResize);
+    if (next !== resolutionScale) { resolutionScale = next; resize(); }
   }
   if (!course) return;
   // the coach waits for the turn's toast: in pass & play its card covered most of "Ben's throw"
   coach.update(dt, { on: cam.mode === 'aim' && (G.phase === 'aim' || G.phase === 'windup') && !G.overview && playable() && !document.body.classList.contains('result-mode') && !$('toast').classList.contains('show'), throwType: G.throwType, windup: G.phase === 'windup' });
-  if (G.phase === 'intro') { G.introT += dt; if (G.introT > introDur(holes[G.holeIdx]) || G.inbox.length) { nextTurn(); cam.snap = true; } }   // the cut from the basket back to the tee
+  if (G.phase === 'intro') { G.introT += dt; const D = introDur(holes[G.holeIdx]);
+    $('holeTitle')?.classList.toggle('out', G.introT > D - INTRO_HOLD + .5);   // the title clears over the held basket
+    if (G.introT > D || G.inbox.length) { if (background || contextLost) { nextTurn(); cam.snap = true; } else handBack = true; } }   // to the tee after this frame is drawn (draw()'s caller: the dissolve copies it)
   if (G.inbox.length && (G.phase === 'aim' || G.phase === 'awaitThrow') && G.mode === 'online') applyRemoteThrow(G.inbox.shift());
   if (G.nextRequested && G.phase === 'holeEnd') { G.nextRequested = null; advanceHole(); }
   if (G.tween) { const tw = G.tween; tw.t += dt; const u = Math.min(1, tw.t / tw.dur); tw.fn(tw.raw ? u : u * u * (3 - 2 * u)); if (u >= 1) { G.tween = null; tw.done?.(); } }
+  // Bot and remote windups already have a time-based run-up tween.
+  if (G.phase === 'windup' && !G.tween && !curP().isBot) {
+    const c = curP().char, phase = c.getPhase() ?? 0;
+    c.setPhase(THREE.MathUtils.lerp(phase, G.gesture.power * .5, 1 - Math.exp(-dt / .035)));
+  }
+  let flightDt = dt, released = null;
   if (G.pending && (G.phase === 'release' || G.phase === 'flight' || G.phase === 'result')) {
     G.releaseT += dt; const p = G.players[G.pending.pi];
     const P = G.pending, leadIn = P.leadIn || 0, T = leadIn + HIT_T;
-    const ph = leadIn && G.releaseT < T ? P.startPhase + (.62 - P.startPhase) * hermite(G.releaseT / T, P.v0, P.v1) : releasePhase(G.releaseT - leadIn); p.char.setPhase(ph);   // the swipe's end runs on into the hit at its speed (doThrow)
-    if (!G.pending.fired && ph >= 0.62) { G.pending.fired = true; launchNow(); }
+    const ph = leadIn && G.releaseT < T ? P.startPhase + (.62 - P.startPhase) * hermite(G.releaseT / T, P.v0, P.v1) : releasePhase(G.releaseT - leadIn);   // the swipe's end runs on into the hit at its speed (doThrow)
+    if (!P.fired && G.releaseT >= T) {
+      // Sample the actual release key even when a frame straddles contact.
+      flightDt = Math.min(dt, G.releaseT - T);
+      p.char.setPhase(.62);
+      p.char.update((p.animationDt || 0) + dt - flightDt);
+      p.animationDt = 0;
+      released = p;
+      P.fired = true;
+      launchNow();
+    }
+    p.char.setPhase(ph);
     if (ph >= 1) { G.pending = null; const session = G.sessionId; setTimeout(() => { if (G.sessionId === session && G.players.includes(p) && (p !== curP() || G.phase === 'flight')) { p.char.keepTravel?.(); p.char.setPhase(null); } }, G.lastParams?.throwType === 'putt' ? 0 : 350); }   // the athlete stays where the follow-through carried him; a putt's finish starts sinking at once (gltf-player PUTT_RELAX), as DGM's arm drops while the disc is still in the air
   }
-  if (G.flight) updateFlight(dt);
+  if (G.flight) updateFlight(flightDt);
   if (background || contextLost) return; // Keep host authority alive without drawing an unavailable canvas.
-  // Nearby spectators retain smooth motion; offscreen and distant players update at 15 Hz.
-  for (const p of G.players) { p.animationDt = (p.animationDt || 0) + dt; if (p === curP() || (p.char.group.position.distanceToSquared(camera.position) < 25 * 25) || p.animationDt >= 1/15) {
+  // Preserve the live athlete's cadence. Stagger the gallery's skin and foot solves.
+  for (let i = 0; i < G.players.length; ++i) {
+    const p = G.players[i];
+    p.animationDt = (p.animationDt || 0) + (released === p ? flightDt : dt);
+    const near = p.char.group.position.distanceToSquared(camera.position) < 25 * 25;
+    const rate = near ? (isMobile ? 30 : 60) : 15;
+    const slot = Math.floor(time * rate + (i % 4) / 4);
+    if (p !== curP() && p.char.getPhase() == null && p.animationSlot === slot) continue;
+    p.animationSlot = slot;
     const b = world.basket, at = G.flight?.pos;
     if (b) p.char.lookAt?.(_gazeTarget.set(at ? at[0] : b.x, at ? at[1] : b.y + 1.35, at ? at[2] : b.z));
     p.char.update(p.animationDt); p.animationDt = 0;
-  } }
+  }
   updateFootBlobs();
   if (hero?.group.visible) { hero.update(dt); if (heroDisc) { heroDisc.visible = true; hero.group.getWorldDirection(_v2); holdDisc(hero, heroDisc, [_v2.x * .25, 1, _v2.z * .25], time * .3); } } else if (heroDisc) heroDisc.visible = false;
   const p = curP();
@@ -1436,8 +1611,9 @@ function frame(dt, rawDt, background) {
     const d = aimDir(); p.char.faceDir(d[0], d[1]);
     // disc in hand, oriented like the release
     const lat = G.phase === 'windup' ? G.gesture.lateral : 0;
-    const s0 = launch(gestureParams(0.5, lat), world.basket);
-    holdDisc(p.char, p.discMesh, s0.n, time * 0.4, G.throwType);
+    const shot = gestureParams(.5, lat);
+    if (G.phase === 'release') Object.assign(shot, G.pending.sim?.params || G.pending.o);
+    holdDisc(p.char, p.discMesh, launch(shot, world.basket).n, 0, G.throwType);
     updatePreview();
   }
   updateCamera(dt);
@@ -1448,13 +1624,17 @@ function frame(dt, rawDt, background) {
   // sharpness window and flecks slid across the turf ("the shadows move really fast"), and the far map alone holds still.
   const focus = G.flight?.pos ? _v2.set(G.flight.pos[0], G.flight.pos[1], G.flight.pos[2]) : G.phase === 'result' && cam.hold ? cam.look : p ? p.char.group.position : cam.look;
   if (!G.flight && G.phase !== 'result') nearFocus.copy(focus);
-  course.update(dt, time, focus, camera.position, nearFocus, camera);
+  course.update(dt, time, focus, camera.position, nearFocus, camera,
+    G.phase === 'windup' || !!G.pending || !!G.tween,
+    G.flight?.pos || (G.phase === 'result' && cam.hold) ? 0 :
+      p && (G.phase === 'aim' || G.phase === 'windup') ? .96 : null);
   puffs.update(dt, camera, renderer); celebration.update(dt); windFx?.update(time, dt, world.wind, focus, camera, !G.flight && cam.mode === 'aim' && G.throwType === 'putt');   // held only over a putt: there the level lens puts a ribbon straight across the basket at flag height
   if (G.throwType !== 'putt') aimLine.advance(dt);   // a putt's line holds still (its direction is the basket)
   contactShadow.visible=!!G.flight?.pos;
   if(contactShadow.visible){const a=G.flight.pos,y=world.height(a[0],a[2]),h=Math.max(0,a[1]-y);contactShadow.position.set(a[0],y+.025,a[2]);contactShadow.scale.setScalar(.35+h*.07);contactShadow.material.opacity=Math.max(.05,.7-h*.06);}
   trail.update(camera, !!G.flight);
   draw();
+  if (handBack) { handBack = false; if (G.phase === 'intro') { dissolve(); nextTurn(); cam.snap = true; } }   // the held basket dissolves into the tee
 }
 // One frame to the screen (Desktop's post chain, else the canvas), through the temporal resolve while the camera holds still.
 // Not through the throw and the flight: the aim camera holds while the arm and the disc sweep across the turf, and the
@@ -1462,12 +1642,13 @@ function frame(dt, rawDt, background) {
 // Phones only: on Desktop the resolve's Gaussian softened a 4x-MSAA + FXAA frame that was already clean (blind build-vs-build
 // check, r2: desktop crispness and look 0/4 against round 1, "softened all over like a blurry upscale"; phones won 3/4).
 // A putt eases from the resolve into the live frame instead (temporal.js FADE): its locked lens snapped from soft to raw at the swipe.
-function draw() { const still = taa.begin(renderer, camera, !post && !/^(windup|release|flight)$/.test(G.phase), G.throwType === 'putt'); if (post && postEnabled) post.render(still); else { renderer.render(scene, camera); if (still) taa.canvas(renderer); } taa.end(camera); }
+function draw() { const still = taa.begin(renderer, camera, !post && !/^(windup|release|flight)$/.test(G.phase), G.throwType === 'putt'); if (post) post.render(still); else { renderer.render(scene, camera); if (still) taa.canvas(renderer); } taa.end(camera); }
 
 // ---------- HUD / menu wiring ----------
-function pickThrow(id) { if (G.phase !== 'aim') return; G.throwType = id; UI.selectThrow(id); if (id === 'putt') { G.discId = 'putter'; UI.selectDisc('putter'); ensureDisc(curP(), 'putter'); curP().discMesh.visible = true; } G.previewDirty = true; G.previewPower = null; sfx.click(); }
+function pickThrow(id) { if (G.phase !== 'aim') return; G.throwType = id; UI.selectThrow(id); if (id === 'putt' && discById(G.discId).cls !== 'putter') { const pd = puttDisc(G.bag); G.discId = pd; UI.selectDisc(pd); ensureDisc(curP(), pd); curP().discMesh.visible = true; } G.previewDirty = true; G.previewPower = null; sfx.click(); }
 function pickDisc(id) { if (G.phase !== 'aim') return; G.discId = id; ensureDisc(curP(), id); curP().discMesh.visible = true; UI.selectDisc(id); G.previewDirty = true; G.previewPower = null; sfx.click(); }
-UI.buildThrowButtons(pickThrow); UI.buildDiscChips(pickDisc);
+UI.buildThrowButtons(pickThrow); UI.buildDiscChips(pickDisc, G.bag);
+$('btnBag').onclick = () => { sfx.click(); playUI.openBag(G.bag, G.avatar.hand === 'left', bag => { G.bag = bag; saveBag(bag); UI.buildDiscChips(pickDisc, bag); }); };   // play: the bag screen (play-ui.js)
 $('btnTarget').onclick = () => { if (G.phase === 'aim') { const l = curP().lie; G.aim.yaw = Math.atan2(basketPos()[1] - l[2], basketPos()[0] - l[0]); G.aim.pitch = 0; G.previewDirty = true; G.previewPower = null; G.planDirty = false; sfx.click(); } };
 document.addEventListener('pointerdown', skipBeat);
 $('btnOverview').onclick = () => { if (G.phase !== 'aim') return; G.overview = !G.overview; $('btnOverview').classList.toggle('on', G.overview); $('btnOverview').setAttribute('aria-pressed', String(G.overview)); sfx.click(); };
@@ -1490,7 +1671,7 @@ $('btnOverview').onclick = () => { if (G.phase !== 'aim') return; G.overview = !
     });
   }
 }
-$('btnMute').onclick = $('btnHubSound').onclick = () => { setMuted(!isMuted()); UI.setSoundMuted(isMuted()); saveLocal('chains.muted', isMuted() ? '1' : '0'); if (!isMuted()) sfx.click(); };   // turning sound on answers, so you know it works
+$('btnMute').onclick = $('btnHubSound').onclick = e => { setMuted(!isMuted()); UI.setSoundMuted(isMuted()); saveLocal('chains.muted', isMuted() ? '1' : '0'); if (!isMuted()) sfx.click(); if (e.detail !== 0) e.currentTarget.blur(); };   // pointer clicks return to gameplay; keyboard activation keeps the button focused
 // The mute choice persists; ?mute=1 starts silent for test browsers and simulators (it is not saved).
 { let m = new URLSearchParams(location.search).has('mute'); try { m ||= localStorage.getItem('chains.muted') === '1'; } catch { /* private mode */ } if (m) { setMuted(true); UI.setSoundMuted(true); } }
 // Hosted: Huck Yeah serves Chains as its disc golf (huckyeah.vercel.app/discgolf/, opened with ?host=huckyeah). The clubhouse
@@ -1520,17 +1701,79 @@ try { G.settings.order = safeOrder(localStorage.getItem('chains.order')); } catc
 UI.seg('orderSeg', setOrder); UI.seg('setupOrderSeg', setOrder); setOrder(G.settings.order);
 $('qualSeg').querySelector(`[data-v="${G.settings.quality}"]`)?.classList.add('on'); $('qualSeg').querySelector(`[data-v="${G.settings.quality === 'low' ? 'high' : 'low'}"]`)?.classList.remove('on');
 let gfxSwitch = Promise.resolve();   // a graphics switch in flight: Play waits for it, and taps in a row apply in order
-UI.seg('qualSeg', v => { G.settings.quality = v; resize(); gfxSwitch = gfxSwitch.catch(() => {}).then(async () => { await loadModels(renderer, v); await loadCourse(G.courseId); makeHero(); upgradeBodies(); }); });
+UI.seg('qualSeg', v => {
+  G.settings.quality = v; saveLocal('chains.quality', v); updateHub();
+  resize();
+  gfxSwitch = gfxSwitch.then(async () => {
+    if (G.settings.quality !== v) return;
+    await loadModels(renderer, v);
+    if (G.settings.quality !== v) return;
+    await loadCourse(wantedCourse || G.courseId);
+    makeHero();
+    upgradeBodies();
+  }).catch(error => {
+    console.error('Graphics change failed', error);
+    if (G.phase === 'menu') UI.menuError('Graphics could not load. Please try again.');
+  });
+});
 // Mobile's full-detail bodies land after the first frame: rebuild the clubhouse athlete on them, and the round's athletes while the
 // player lines up his own shot (otherwise at the next turn change)
 function upgradeBodies() { fullBodies.then(async up => { while (warming) await warming; if (!up) return; if (hero?.group.visible) makeHero(); const p = curP(); if (p && G.phase === 'aim' && isMine(p) && !p.runUp) G.players.forEach(upgradeBody); }); }
 for (const type of ['touchend', 'pointerup', 'click']) document.addEventListener(type, unlock, { capture: true, passive: true });   // audio.js: which gestures can start sound
 
 const me = () => ({ name: G.avatar.name.trim() || 'You', avatar: G.avatar });
-$('btnSolo').onclick = () => G.phase === 'menu' && startGame({ mode: 'solo', holeCount: +G.settings.holes, order: G.settings.order, players: [me(), { name: BOT_NAMES[0], isBot: true, difficulty: G.settings.difficulty }, { name: BOT_NAMES[1], isBot: true, difficulty: G.settings.difficulty }] });
+// ui: the career sheet and the settings sheet. Both open over the clubhouse; Settings also opens over a round (the tools menu),
+// where it comes back to the HUD and reprints whatever is on it in the chosen units.
+const career = createCareer({ stats, courses: COURSES, onBack: () => { career.close(); UI.show('menu'); }, onPlay: () => { career.close(); UI.show('menu'); $('btnSolo').click(); } });
+$('btnCareer').onclick = () => { UI.hide('menu'); career.open(G.avatar.name.trim()); sfx.click(); };
+const reprint = () => { updateHub(); const p = curP(), h = holes?.[G.holeIdx]; if (!p || !h || G.phase === 'menu') return; UI.setHud({ par: h.par, len: h.len, dist: p.lieDist, circle: p.lieDist <= 10, elev: h.basketY - p.lie[1] }); updateWindHud(); G.previewDirty = true; };
+const settings = createSettings({
+  units: reprint, volume: setVolume, coach: () => coach.replay(), reset: () => { stats.reset(); updateHub(); },
+  muted: m => { setMuted(m); UI.setSoundMuted(m); saveLocal('chains.muted', m ? '1' : '0'); if (!m) sfx.click(); },
+  hand: v => onAvatarChange('hand', v), motion: r => { reducedMotion = systemReducedMotion || r; },
+  read: () => ({ muted: isMuted(), hand: G.avatar.hand, quality: G.settings.quality }),
+  closed: () => { if (G.phase === 'menu') UI.show('menu'); },
+});
+$('btnSettings').onclick = () => { UI.hide('menu'); settings.open(false); sfx.click(); };
+$('btnInSettings').onclick = () => settings.open(true);
+$('btnSolo').onclick =() => G.phase === 'menu' && startGame({ mode: 'solo', holeCount: +G.settings.holes, order: G.settings.order, players: [me(), { name: BOT_NAMES[0], isBot: true, difficulty: G.settings.difficulty }, { name: BOT_NAMES[1], isBot: true, difficulty: G.settings.difficulty }] });
 
 // courses + locker room
-$('btnCourses').onclick = () => { UI.hide('menu'); UI.show('courses'); cam.mode = 'courses'; sfx.click(); UI.renderCourseCards(COURSES, LAYOUTS, G.courseId, async id => { sfx.click(); UI.hide('courses'); UI.show('menu'); cam.mode = 'menu'; await loadCourse(id); }, id => asset('courses', id)); };
+$('btnCourses').onclick = () => { UI.hide('menu'); UI.show('courses'); cam.mode = 'courses'; sfx.click(); UI.renderCourseCards(COURSES, LAYOUTS, G.courseId, chooseCourse, id => asset('courses', id), id => { const b = stats.data.courses[id]?.[G.settings.holes]?.best; return b == null ? '' : `Best ${b === 0 ? 'E' : b > 0 ? `+${b}` : `−${-b}`}`; }); };   // ui: the card's best for the holes picked
+
+async function chooseCourse(id) {
+  const prep = $('roundPrep');
+  if (!prep.hidden || G.phase !== 'menu') return;
+  const run = ++startRun;
+  const active = () => run === startRun && G.phase === 'menu';
+  document.activeElement?.blur?.();
+  UI.menuError();
+  sfx.click();
+  const def = courseById(id);
+  wantedCourse = def.id;
+  prep.querySelector('small').textContent = 'Changing course';
+  prep.querySelector('b').textContent = def.name;
+  prep.hidden = false;
+  try {
+    await prepFrame();
+    await gfxSwitch.catch(() => {});
+    if (!active()) return;
+    await loadCourse(def.id);
+    if (!active()) return;
+    UI.hide('courses');
+    UI.show('menu');
+    cam.mode = 'menu';
+    updateCamera(10);
+    await prepFrame();
+  } catch (error) {
+    if (!active()) return;
+    console.error('Course setup failed', error);
+    wantedCourse = G.courseId;
+    UI.menuError('Course could not load. Select another course.');
+  } finally {
+    if (active()) prep.hidden = true;
+  }
+}
 $('btnCoursesBack').onclick = () => { UI.hide('courses'); UI.show('menu'); cam.mode = 'menu'; };
 let heroTimer = null;
 const onAvatarChange = (k, v) => { G.avatar[k] = v; saveLocal('chains.avatar', G.avatar); updateHub(); if (k === 'name') return; if (['eyes','eyeColor','brows','nose','mouth','facialHair','glasses','shades'].includes(k)) { hero?.setFace?.(G.avatar); return; } clearTimeout(heroTimer); heroTimer = setTimeout(makeHero, 120); };
@@ -1576,7 +1819,7 @@ function roundConfig() {
 function snapshot() {
   return { config: roundConfig(), holeIdx: G.holeIdx, cur: G.cur, phase: G.phase, seq: G.shotSeq,
     players: G.players.map(p => ({ scores: [...p.scores], strokes: p.strokes, done: p.done, lie: [...p.lie], lieDist: p.lieDist })),
-    flight: G.flight ? structuredClone({ ...G.flight, cam: null }) : null, shot: G.remoteShot || null };   // the chase rig holds THREE vectors: a guest rebuilds its own (sent, they arrived as plain objects and flightCam threw every frame)
+    flight: G.flight ? structuredClone({ ...G.flight, cam: null, glide: null }) : null, shot: G.remoteShot || null };   // the chase rig holds THREE vectors: a guest rebuilds its own (sent, they arrived as plain objects and flightCam threw every frame)
 }
 async function restoreRoom(s) {
   if (G.syncing || !s?.config || s.config.players.length > MAX_PLAYERS) return;
@@ -1881,7 +2124,7 @@ const input = setupInput({ sceneEl: canvas, padEl: $('pad'), getThrow: () => G.t
   canAim: () => playable() && (G.phase === 'aim' || G.phase === 'windup'), canThrow: () => playable() && ['aim','windup'].includes(G.phase), onTrace: UI.gestureTrace,
   onShortcut(code) {
     unlock();
-    if (code.startsWith('Digit')) pickDisc(DISCS[+code.slice(-1) - 1].id);
+    if (code.startsWith('Digit')) { const id = G.bag[+code.slice(-1) - 1]; if (id) pickDisc(id); }
     else if (code === 'KeyQ' || code === 'KeyE') { const types = Object.keys(THROWS), i = types.indexOf(G.throwType); pickThrow(types[(i + (code === 'KeyQ' ? -1 : 1) + types.length) % types.length]); }
     else $({ KeyT: 'btnTarget', KeyO: 'btnOverview', KeyM: 'btnMute' }[code])?.click();
   }
@@ -1893,7 +2136,7 @@ let contextLost = false;
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); contextLost = true; input.cancel(); document.body.classList.add('gfx-lost'); });   // ui.css shows 'Restoring graphics…' over any screen
 canvas.addEventListener('webglcontextrestored', () => { contextLost = false; resize(); G.previewDirty = true; document.body.classList.remove('gfx-lost'); });
 let hiddenAt = 0;
-document.addEventListener('visibilitychange', () => { clock.getDelta(); if (document.hidden) { hiddenAt = Date.now(); return; } resize(); if (G.mode === 'online' && !G.net?.isHost && Date.now() - hiddenAt > 8000) G.net?.toHost({ t: 'sync-request' }); });   // a glance away no longer rebuilds the whole round
+document.addEventListener('visibilitychange', () => { frameStamp = performance.now(); resolution.restart(); if (document.hidden) { hiddenAt = Date.now(); return; } resize(); if (G.mode === 'online' && !G.net?.isHost && Date.now() - hiddenAt > 8000) G.net?.toHost({ t: 'sync-request' }); });   // a glance away no longer rebuilds the whole round
 setInterval(() => { if (document.hidden && G.mode === 'online' && G.net?.isHost) loop(true); }, 100);
 window.chainsStarted = true;   // every module evaluated: index.html's watch for a module that threw while loading stands down
 setTimeout(async () => {
@@ -1902,10 +2145,18 @@ setTimeout(async () => {
   await loadModels(renderer, G.settings.quality);
   await loadCourse(G.courseId);
   makeHero(); updateHub(); updateCamera(10); cam.pos.copy(cam.tPos); cam.look.copy(cam.tLook);
-  await Promise.all([warmShaders(), assetsIdle()]);
+  const status = document.querySelector('#loading .muted');
+  if (status) status.textContent = 'Lighting the course…';
+  // Use the shader wait and spare menu time to prepare the other body.
+  // Never hold the first menu frame or an in-progress round for this.
+  fullBodies.then(() => warmPlayerSkinning(
+    ['golfer', 'golfer_f', 'golfer_lod', 'golfer_f_lod'].map(model),
+    () => G.phase === 'menu',
+  ));
+  await Promise.all([warmShaders(1800), assetsIdle(4000)]);
   UI.hide('loading'); try { sessionStorage.removeItem('chains.bootRetry'); } catch { /* private mode */ }   // booted: the next failure gets its own automatic reload (index.html)
   loop(); upgradeBodies();   // after the warm-up: rebuilding the hero while compileAsync polls its materials threw and stalled boot 6 s
-  window.__chains = { G, renderer, scene, camera, course, world, holes, cam, AIM, input, coach, get hero() { return hero; }, get post() { return post; }, puffs, get windFx() { return windFx; }, renderFrame: draw, taa, performance: () => ({ frameMs: frameAverage * 1000, resolutionScale, postEnabled, ratio: renderer.getPixelRatio() }), startGame, nextTurn, doThrow, runSim, RUNUP, resolveThrow, flightPlan, setupTurn, loadCourse, makeHero, THREE, aimSpot, AIM_SPOTS, aimSpotFor };
+  window.__chains = { G, renderer, scene, camera, course, world, holes, cam, AIM, input, coach, stats, career, settings, get hero() { return hero; }, get post() { return post; }, puffs, get windFx() { return windFx; }, renderFrame: draw, taa, performance: () => ({ frameMs: frameAverage * 1000, resolutionScale, postEnabled: !!post, ratio: renderer.getPixelRatio() }), startGame, nextTurn, doThrow, runSim, RUNUP, resolveThrow, flightPlan, setupTurn, loadCourse, makeHero, THREE, aimSpot, AIM_SPOTS, aimSpotFor };
   const params = new URLSearchParams(location.search || location.hash.replace(/^#/, '?')), invite = (params.get('room') || '').toUpperCase(); if (/^[A-Z2-9]{4}$/.test(invite)) { const back = inRoom() === invite; openLive(invite); if (back) { $('onlineTitle').textContent = `Back to room ${invite}`; UI.hide('inviteNote'); $('btnJoin').click(); } }   // a reload mid-room: straight back in, not "type your name, then tap Join"
   else { matches.boot(); if (params.get('friends') === '1' && !matches.isOpen()) matches.open(); }   // ?friends=1: a host's "play online" lands on Friends
   if (['host', 'name', 'home', 'friends'].some(k => params.has(k))) { const u = new URL(location.href); for (const k of ['host', 'name', 'home', 'friends']) u.searchParams.delete(k); history.replaceState(null, '', u.pathname + u.search + u.hash); }   // kept for the tab in sessionStorage

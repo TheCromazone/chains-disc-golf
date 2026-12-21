@@ -46,7 +46,7 @@ function stampTexture(disc) {
   g.lineWidth = 6; g.beginPath(); g.arc(128, 128, 120, 0, 7); g.stroke();
   g.lineWidth = 2; g.beginPath(); g.arc(128, 128, 108, 0, 7); g.stroke();
   g.lineWidth = 1.5; g.beginPath(); g.arc(128, 128, 100, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
-  MARKS[disc.id]?.(g);
+  (MARKS[disc.id] || MARKS[disc.cls])?.(g);   // a mould without its own mark wears its class's
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = '900 34px system-ui, -apple-system, Segoe UI, sans-serif'; g.fillText(disc.name, 128, 166);
   g.font = '600 11px system-ui, sans-serif'; g.letterSpacing = '3px'; g.fillText(disc.type.toUpperCase(), 128, 190);

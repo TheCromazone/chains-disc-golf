@@ -7,7 +7,7 @@ export const MATCH_MAX_PLAYERS = 12;
 export const MATCH_VERSION = 1;
 const ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const THROW_TYPES = new Set(['backhand', 'backhand_io', 'backhand_oi', 'forehand', 'forehand_io', 'forehand_oi', 'tomahawk', 'scoober', 'hammer', 'blade', 'putt']);
-const DISC_IDS = new Set(['driver', 'fairway', 'mid', 'putter']);
+const DISC_IDS = new Set(['driver', 'driver_us', 'driver_os', 'fairway', 'fairway_us', 'fairway_os', 'mid', 'mid_os', 'putter', 'putter_th', 'approach']);   // src/physics.js DISCS (test/bag.test.mjs checks the two agree)
 const COURSE_IDS = new Set(['pine', 'meadow', 'lake', 'gull']);
 const MAX_STROKES = 12;   // par 5 + pick-up at par + 5 caps a hole at 11; one spare
 

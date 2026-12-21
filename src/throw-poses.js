@@ -88,9 +88,11 @@ for(const [id,keys] of Object.entries(K)) {
 // through the brace and on over the front foot, and every planted foot holds its spot and heading while the hips turn.
 // The run-ups (xstep into the backhand, fxstep into the forehand) are not throws of their own: they live beside K, are baked
 // with it, and hand over to the drive at its full coil (.35).
-const RUN_UPS = ['xstep', 'fxstep'];
-for (const [id, keys] of Object.entries(SOLVED)) if (!RUN_UPS.includes(id)) K[id] = keys;
-export const RUNUPS = Object.fromEntries(RUN_UPS.filter(id => SOLVED[id]).map(id => [id, SOLVED[id]]));
+// The putting styles (putt_spin, putt_step: src/putt-style.js picks one by distance) are not throws of their own either: the
+// throw is still THROWS.putt, they are other ways of making its stroke, baked beside K like the run-ups.
+const RUN_UPS = ['xstep', 'fxstep'], STYLES = ['putt_spin', 'putt_step'];
+for (const [id, keys] of Object.entries(SOLVED)) if (!RUN_UPS.includes(id) && !STYLES.includes(id)) K[id] = keys;
+export const RUNUPS = Object.fromEntries([...RUN_UPS, ...STYLES].filter(id => SOLVED[id]).map(id => [id, SOLVED[id]]));
 
 // Authored bank variants preserve the base kinetic sequence and bank the shoulder plane.
 // The disc bank itself remains authoritative in THROWS; these are distinct visual clips.
@@ -104,7 +106,7 @@ export const mirrorPose = t => { const m = { rootY: t.rootY, rootX: -(t.rootX ||
 export const keysFor = t => K[t] || RUNUPS[t] || K[t.split('_')[0]] || RUNUPS[t.split('_')[0]] || K.backhand;
 // Monotone cubic Hermite interpolation preserves momentum through release (.62).
 // Local extrema may settle, but every key no longer forces the entire body to stop.
-export function poseAt(keys, phase) {
+export function poseAt(keys, phase, travel = null) {
   phase=Math.max(0,Math.min(1,phase));let n=0;
   while(n<keys.length-2&&phase>keys[n+1].t)n++;
   const a=keys[n],b=keys[n+1],h=b.t-a.t,u=(phase-a.t)/h;
@@ -117,6 +119,11 @@ export function poseAt(keys, phase) {
     return (w1+w2)/(w1/d0+w2/d1);
   };
   const interpolate=(j,c)=> (2*u*u*u-3*u*u+1)*value(n,j,c)+(u*u*u-2*u*u+u)*h*tangent(n,j,c)+(-2*u*u*u+3*u*u)*value(n+1,j,c)+(u*u*u-u*u)*h*tangent(n+1,j,c);
+  if (travel) {
+    travel.rootX = interpolate('rootX', 0);
+    travel.rootZ = interpolate('rootZ', 0);
+    return travel;
+  }
   const out={};for(const j of JOINTS)out[j]=[0,1,2].map(c=>interpolate(j,c));out.rootY=interpolate('rootY',0);out.rootX=interpolate('rootX',0);out.rootZ=interpolate('rootZ',0);out.rootY=-Math.min(...soleHeights(out,false));return out;
 }
 
