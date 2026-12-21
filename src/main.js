@@ -199,6 +199,8 @@ function createPlayer({ name, color, isBot = false, difficulty = 'medium', peerI
   marker.visible = false; scene.add(marker);
   return { name, color, isBot, difficulty, peerId, appearance, scores: [], strokes: 0, done: false, lie: [0, 0, 0], lieDist: 0, char, marker, discMesh: null, discId: null };
 }
+// The lie's ring lies on the ground's own slope: held level, the uphill side sank into any bank and a "C" was left.
+function layMarker(m, [x, , z]) { m.position.set(x, world.height(x, z) + .04, z); m.quaternion.setFromUnitVectors(UP, _v.set(...world.normal(x, z))); }
 // Every athlete in a round wears the full-detail body. Only the one on the tee used to: the others stand beside the tee camera and
 // round the basket, where the low-detail body's coarse bake read as broken (r4 phone QA), and rebuilding both bodies at every
 // turn reset whoever had just thrown mid-reaction. Mobile's full bodies land after the round can start (models.js fullBodies):
@@ -567,7 +569,7 @@ function setupTurn(idx) {
   p.char.group.position.set(lie[0], world.height(lie[0], lie[2]), lie[2]);
   p.char.setPhase(null);
   parkOthers(idx);
-  p.marker.position.set(lie[0], world.height(lie[0], lie[2]) + 0.04, lie[2]); p.marker.visible = p.strokes > 0;
+  layMarker(p.marker, lie); p.marker.visible = p.strokes > 0;
   // sensible default club for the distance (players can change it)
   { const own = !p.isBot && isMine(p), c = caddie({ dist, bag: own ? G.bag : undefined, wind: world.wind, dir: [Math.cos(G.aim.yaw), Math.sin(G.aim.yaw)], elev: holes[G.holeIdx].basketY - lie[1], rough: world.rough(lie[0], lie[2]) });   // play: the caddie's pick from the bag (bag.js)
     G.throwType = c.throwType; G.discId = c.discId; playUI.setCaddie(own ? c : null); playUI.setPlaysLike(null); }
@@ -776,7 +778,7 @@ function resolveThrow(pi, r, f = null) {
   if (pickup) { p.done = true; p.scores[G.holeIdx] = h.par + 6; title = 'Picked up'; sub = `max score for the hole (${h.par + 6})`; }   // a fixed cap, even when the last throw went out of bounds
   if (mine && p.done && stats.endHole(h.par, p.scores[G.holeIdx])) updateHub();   // ui: the hole is filed into the career at once (and the clubhouse's career line with it)
   p.lieDist = distToBasket(p.lie[0], p.lie[2]);
-  p.marker.position.set(p.lie[0], world.height(p.lie[0], p.lie[2]) + 0.04, p.lie[2]); p.marker.visible = !p.done;
+  layMarker(p.marker, p.lie); p.marker.visible = !p.done;
   const session = G.sessionId, hole = G.holeIdx;
   if (p.done) setTimeout(() => { if (G.sessionId === session && G.holeIdx === hole && p.done && G.players.includes(p)) p.discMesh.visible = false; }, 2500);
   // Out of bounds, your own throw off line: DGM's choice, the drop where it went out (a tap anywhere, or 6 s) or a rethrow from the
@@ -797,7 +799,7 @@ function resolveThrow(pi, r, f = null) {
   }
   // the verdict holds 2.4 s, or until a tap (skipBeat): DGM is aiming again within a second of most landings
   const advance = () => { if (G.skipResult !== advance) return; G.skipResult = null; UI.obChoice(null); if (G.sessionId === session && G.holeIdx === hole && curP() === p && G.phase === 'result') { UI.fade(true); setTimeout(() => { if (G.sessionId === session && G.holeIdx === hole && G.phase === 'result') { nextTurn(); cam.snap = true; } UI.fade(false); }, 320); } };
-  if (choose) UI.obChoice(() => { if (G.skipResult !== advance) return; p.lie = obFrom; p.lieDist = distToBasket(obFrom[0], obFrom[2]); p.marker.position.set(obFrom[0], world.height(obFrom[0], obFrom[2]) + .04, obFrom[2]); UI.setHud({ dist: p.lieDist }); advance(); }, advance);
+  if (choose) UI.obChoice(() => { if (G.skipResult !== advance) return; p.lie = obFrom; p.lieDist = distToBasket(obFrom[0], obFrom[2]); layMarker(p.marker, obFrom); UI.setHud({ dist: p.lieDist }); advance(); }, advance);
   G.skipResult = advance; G.resultAt = performance.now(); setTimeout(advance, choose ? 6000 : 2400);
 }
 // A tap on the course cuts the flyover to the tee, and a verdict short once it has been seen (.6 s). Not online: the host

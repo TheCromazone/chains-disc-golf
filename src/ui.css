@@ -1231,6 +1231,17 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
   .score-pane { padding-top: 9px; } #score .sl-grid { gap: 6px 24px; } #score .sl b { font-size: 18px; } .sl-legend { margin-top: 8px; }
   .hl b { font-size: 30px; } .hl-badges { margin-top: 8px; }
 }
+/* the locker on a phone on its side: title, Randomise and Ready to play share the top line and only the options scroll under it; pinned to the foot, the button covered the swatches */
+@media (max-height: 520px) and (min-aspect-ratio: 5/4) {
+  .overlay.locker .panel { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) auto; gap: 8px; padding: 12px 14px; overflow: hidden; }
+  .overlay.locker .panel > * { margin: 0; } .overlay.locker .panel > .eyebrow { display: none; }
+  .overlay.locker .panel > .row { grid-area: 1 / 1; flex-wrap: nowrap; gap: 8px; } .overlay.locker .panel h2 { font-size: 22px; white-space: nowrap; }
+  #btnRandomAvatar { min-width: 40px; min-height: 40px; padding: 6px 10px; } #btnRandomAvatar span:last-child { width: 0; overflow: hidden; white-space: nowrap; margin-left: -8px; }   /* the shuffle glyph; its word stays for screen readers */
+  #btnLockerDone { grid-area: 1 / 2; position: static; min-height: 40px; padding: 6px 12px; font-size: 14px; box-shadow: none; }
+  .overlay.locker .panel > .f { grid-area: 2 / 1 / auto / span 2; flex-direction: row; align-items: center; gap: 10px; } #avName { flex: 1; min-width: 0; min-height: 38px; padding: 6px 12px; }
+  #avOpts { grid-area: 3 / 1 / auto / span 2; overflow-y: auto; overscroll-behavior: contain; padding: 2px; }
+}
+@media (max-height: 520px) and (min-aspect-ratio: 5/4) and (max-width: 640px) { .overlay.locker .panel h2 { width: 0; margin-left: -8px; overflow: hidden; } #btnRandomAvatar { padding: 6px 8px; font-size: 12px; } #btnRandomAvatar span:last-child { width: auto; margin-left: 0; } #btnLockerDone { padding: 6px 10px; } }   /* no room for the title: the name and the tabs say it */
 @media (max-height: 380px) and (min-aspect-ratio: 5/4) { .hub-link { min-height: 36px; padding: 2px 10px; } .round-setup { padding: 4px 8px 5px; } }
 /* ==== end ui ==== */
 /* Indicate where a swipe must begin. Pointer capture still allows a long
