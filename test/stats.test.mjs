@@ -57,6 +57,12 @@ st.reset(); assert.equal(st.data.career.holes, 0); assert.equal(JSON.parse(mem.m
 for (let k = 0; k < KEEP + 3; k++) { st.beginRound({ courseId: 'lake', holeCount: 3 }); for (let i = 0; i < 3; i++) { st.beginHole(); st.throw({ from: 80, to: 4, thrown: 77, fairway: true }); st.throw({ from: 4, to: 0, holed: true }); st.endHole(3, 2); } }
 assert.equal(st.data.rounds.length, KEEP); assert.equal(st.data.career.rounds, KEEP + 3); assert(!st.data.badges.clean && !st.data.badges.red && st.data.badges.regular && st.data.badges.money);
 assert.equal(BADGES.length, new Set(BADGES.map(b => b.id)).size);
+// an invite match plays one hole a turn, each in a fresh session: its card is carried between them and files on the last hole
+const turn = (match, at) => { st = createStats(mem, ['pine', 'lake']); st.beginRound({ courseId: 'pine', holeCount: 3, mode: 'async', match, at }); st.beginHole(); st.throw({ from: 80, to: 2, thrown: 78, fairway: true }); st.throw({ from: 2, to: 0, holed: true }); const r = st.endHole(3, 2); st.endRound(); return r.round; };
+st.reset(); assert.equal(turn('m1', 0), null); assert.equal(turn('m2', 0), null); assert.equal(turn('m1', 1), null);
+assert.equal(turn('m1', 2).toPar, -3); assert.equal(st.data.career.rounds, 1); assert.equal(st.data.rounds[0].mode, 'async'); assert.deepEqual(Object.keys(st.data.open), ['m2'], 'a filed card is closed, the other match stays open');
+assert.equal(turn('m2', 2), null, 'a turn that does not follow on never files'); assert.equal(st.data.career.rounds, 1); assert.equal(st.data.career.holes, 5);
+assert.deepEqual(parse('{"v":1,"open":{"x":{"course":"pine","n":3,"holes":[{}],"scores":["a"],"pars":[3]}}}').open, {}, 'a damaged card is dropped');
 // a store that throws (private mode, quota) never stops the round
 st = createStats({ getItem() { throw new Error('denied'); }, setItem() { throw new Error('full'); } });
 st.beginRound({ courseId: 'pine', holeCount: 1 }); st.beginHole(); st.throw({ from: 9, to: 0, holed: true }); assert.equal(st.endHole(3, 1).round.toPar, -2);

@@ -485,8 +485,8 @@ async function prepareRound(config, run, detail) {
 }
 function startHole() {
   const h = holes[G.holeIdx]; course.setHole(G.holeIdx);
-  // ui: a round's first hole (or an invite turn's one hole, which never files a round) opens the stat card; every hole opens a fresh throw list
-  if (G.holeIdx === 0 || !stats.tracking) stats.beginRound({ courseId: G.courseId, holeCount: G.mode === 'async' ? Infinity : G.holeCount, mode: G.mode }); stats.beginHole();
+  // ui: a round's first hole (or an invite turn, which picks its match's card up again) opens the stat card; every hole opens a fresh throw list
+  if (G.holeIdx === 0 || !stats.tracking) stats.beginRound({ courseId: G.courseId, holeCount: G.holeCount, mode: G.mode, match: G.matchId, at: G.holeIdx }); stats.beginHole();
   const rng = makeRng(G.seed * 31 + G.holeIdx * 7 + 1);
   const ws = rng() * 3.5 * course.def.wind, wa = rng() * Math.PI * 2; world.wind = [Math.cos(wa) * ws, Math.sin(wa) * ws];
   world.gust = .2 + .3 * rng();   // play: the hole's gustiness (physics.js makeGusts); runSim seeds each throw's gusts

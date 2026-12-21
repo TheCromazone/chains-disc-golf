@@ -53,7 +53,7 @@ export function createMinimap() {
       aim.setAttribute('x1', f(lx)); aim.setAttribute('y1', f(ly)); aim.setAttribute('x2', f(ex)); aim.setAttribute('y2', f(ey));
       dot.setAttribute('cx', f(ex)); dot.setAttribute('cy', f(ey)); dot.style.display = land ? '' : 'none';
       me.setAttribute('cx', f(lx)); me.setAttribute('cy', f(ly)); me.setAttribute('fill', color);
-      $('mmPar').textContent = `Par ${hole.par} · ${U.dist(hole.len)}`; $('mmFoot').textContent = `${U.dist(left, true)} to the pin`;
+      $('mmPar').textContent = `Par ${hole.par} · ${U.dist(hole.len)}`; $('mmFoot').textContent = `${U.dist(left, true)} to pin`;
     },
     hide() { el.classList.add('hidden'); key = ''; grow(false); },
   };

@@ -57,7 +57,7 @@ export const LINES = [
   { id: 'c2', name: 'C2 putting', of: s => [s.c2Made, s.c2Att] }, { id: 'ob', name: 'OB rate', of: s => [s.obThrows, s.holes], inv: true },
 ];
 
-const fresh = () => ({ v: 1, career: { ...blank(), rounds: 0 }, courses: {}, rounds: [], badges: {} });
+const fresh = () => ({ v: 1, career: { ...blank(), rounds: 0 }, courses: {}, rounds: [], badges: {}, open: {} });   // open: invite-match cards still being played, by match id
 // Whatever is in storage (nothing, an older shape, a half-written string) comes back as a whole, valid record.
 export function parse(text) {
   const d = fresh(); let j; try { j = JSON.parse(text); } catch { return d; }
@@ -66,6 +66,8 @@ export function parse(text) {
   if (j.courses && typeof j.courses === 'object') for (const [id, by] of Object.entries(j.courses)) { if (!by || typeof by !== 'object') continue; d.courses[id] = {}; for (const [n, c] of Object.entries(by)) if (c && Number.isFinite(c.best)) d.courses[id][n] = { rounds: num(c.rounds), toPar: num(c.toPar), best: c.best, at: num(c.at) }; }
   if (Array.isArray(j.rounds)) d.rounds = j.rounds.filter(r => r && typeof r === 'object' && typeof r.course === 'string' && Number.isFinite(r.toPar)).slice(0, KEEP).map(r => ({ ...r, s: merge(r.s, null) }));
   if (j.badges && typeof j.badges === 'object') for (const [k, v] of Object.entries(j.badges)) if (Number.isFinite(v)) d.badges[k] = v;
+  const nums = a => Array.isArray(a) && a.every(Number.isFinite);
+  if (j.open && typeof j.open === 'object') for (const [id, r] of Object.entries(j.open)) if (r && typeof r.course === 'string' && Number.isFinite(r.n) && Array.isArray(r.holes) && nums(r.scores) && nums(r.pars) && r.holes.length === r.scores.length && r.holes.length === r.pars.length) d.open[id] = { course: r.course, n: r.n, holes: r.holes.map(h => merge(h, null)), scores: r.scores, pars: r.pars };
   return d;
 }
 // Achievements, earned from the stats alone. full: a 9-hole card (three holes is a warm-up, not a round to brag about).
@@ -103,7 +105,12 @@ export function createStats(storage = null, courseIds = []) {
   return {
     get data() { return data; },
     get tracking() { return !!round; },
-    beginRound({ courseId, holeCount, mode = 'solo' }) { round = { course: courseId, n: holeCount, mode, holes: [], scores: [], pars: [], badges: [] }; hole = null; },
+    // match, at: an invite match plays one hole a turn, so its card is kept between turns and picked up again at hole index `at`.
+    // A hole that does not follow on (an earlier turn played on another device) still counts for the career, on a card that never files.
+    beginRound({ courseId, holeCount, mode = 'solo', match = null, at = 0 }) {
+      const kept = match && at ? data.open[match] : null, on = kept?.holes.length === at ? kept : null;
+      round = { course: courseId, n: match && at && !on ? Infinity : holeCount, mode, match, holes: [...on?.holes || []], scores: [...on?.scores || []], pars: [...on?.pars || []], badges: [] }; hole = null;
+    },
     beginHole() { if (round) hole = []; },
     throw(ev) { if (hole && (hole.length || ev.tee !== false)) hole.push(ev); },   // a hole joined after its tee shot (a restored room) has no fairway to rate: it is left off the card
     // files the hole into the career at once (a round left early keeps its throws); returns what it earned
@@ -120,6 +127,7 @@ export function createStats(storage = null, courseIds = []) {
         const by = data.courses[round.course] ||= {}, c = by[round.n] ||= { rounds: 0, toPar: 0, best: last.toPar, at: last.at };
         c.rounds++; c.toPar += last.toPar; if (last.toPar <= c.best) { c.best = last.toPar; c.at = last.at; }
       }
+      if (round.match) { const { [round.match]: _, ...rest } = data.open; data.open = Object.fromEntries([...Object.entries(rest), ...last || !Number.isFinite(round.n) ? [] : [[round.match, { course: round.course, n: round.n, holes: round.holes, scores: round.scores, pars: round.pars }]]].slice(-KEEP)); }
       const earned = award(last); round.badges.push(...earned); save();
       const out = { hole: hs, round: last, earned };
       if (last) round.done = true;
