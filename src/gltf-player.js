@@ -46,7 +46,9 @@ const LIVE = typeof location !== 'undefined' && new URLSearchParams(location.sea
 // scratches across her sash and shoulders. With `skel` (her body), faces are oriented by the mesh itself instead: a flood
 // fill makes each connected piece wind one way across its shared edges, and each piece (her scan is ~4,400 of them, joined
 // at folds) then faces the way most of its area points off the nearest bone. Inward-pointing normals, as the game draws her:
-// 48 % -> 30 % (his 14 %: that measure also counts the armpits, crotch and inner thighs, where the nearest bone misleads, and
+// Cloth and limbs vote face by face: a piece voting as one left whole panels of the jersey lit from inside, dark once a pose
+// opened them. Only the head votes by piece, as her ponytail curves off the bone and has no outward side from it.
+// The piece vote alone took inward normals 48 % -> 30 % (his 14 %: that measure also counts the armpits, crotch and inner thighs, where the nearest bone misleads, and
 // the inner layer of her shirt, which the culling hides).
 function relaxNormals(g, headBone, passes = 3, skel = null) {
   if (g.userData.relaxed) return; g.userData.relaxed = true;
@@ -55,7 +57,7 @@ function relaxNormals(g, headBone, passes = 3, skel = null) {
   const W = key.size, was = new Float32Array(W * 3), acc = new Float32Array(W * 3), head = new Uint8Array(W), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
   for (let i = 0; i < n; i++) { const w = weld[i] * 3; was[w] += nrm.getX(i); was[w + 1] += nrm.getY(i); was[w + 2] += nrm.getZ(i); for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === headBone && sw.getComponent(i, k) > .5) head[weld[i]] = 1; }
-  const side = skel ? orientFaces(pos, idx, weld, W, skel) : null;   // per face: +1 keeps its winding's normal, -1 flips it
+  const side = skel ? orientFaces(g, weld, W, skel) : null;   // per face: +1 keeps its winding's normal, -1 flips it
   const links = Array.from({ length: W }, () => new Set());
   for (let f = 0; f < idx.length; f += 3) {
     const p = [idx[f], idx[f + 1], idx[f + 2]], q = p.map(i => weld[i]);
@@ -77,18 +79,22 @@ function relaxNormals(g, headBone, passes = 3, skel = null) {
 // relaxNormals' face orientation for a scan whose normals cannot be trusted: +1 / -1 per face (see there). The bones' bind
 // segments stand in for the body's axis: spine and neck, collar bones, upper arms and forearms (to the wrist), hips, thighs
 // and shins (to the ankle) and the skull.
-function orientFaces(pos, idx, weld, W, skel) {
+function orientFaces(g, weld, W, skel) {
+  const pos = g.attributes.position, idx = g.index.array, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, armBone = skel.bones.map(b => /^(sh|el)[RL]$/.test(b.name));
+  const on = (i, set) => { let w = 0; for (let k = 0; k < 4; k++) if (set[si.getComponent(i, k)]) w += sw.getComponent(i, k); return w; }, headBone = skel.bones.map(b => b.name === 'head');
   const J = {}; skel.bones.forEach((b, i) => { J[b.name] = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(skel.boneInverses[i]).invert()); });
-  const seg = [['root', 'spine'], ['spine', 'head'], ['spine', 'shL'], ['spine', 'shR'], ['shL', 'elL'], ['shR', 'elR'], ['root', 'hipL'], ['root', 'hipR'], ['hipL', 'knL'], ['hipR', 'knR']].filter(([p, q]) => J[p] && J[q]).map(([p, q]) => [J[p], J[q]]);
-  for (const s of 'LR') { const e = J['el' + s], h = J['sh' + s], k = J['kn' + s]; if (e && h) seg.push([e, e.clone().lerp(h, -.95)]); if (k) seg.push([k, new THREE.Vector3(k.x, .08, k.z)]); }
+  const seg = [['root', 'spine'], ['spine', 'head'], ['spine', 'shL'], ['spine', 'shR'], ['shL', 'elL'], ['shR', 'elR'], ['root', 'hipL'], ['root', 'hipR'], ['hipL', 'knL'], ['hipR', 'knR']].filter(([p, q]) => J[p] && J[q]).map(([p, q]) => [J[p], J[q], q.startsWith('el')]);
+  for (const s of 'LR') { const e = J['el' + s], h = J['sh' + s], k = J['kn' + s]; if (e && h) seg.push([e, e.clone().lerp(h, -.95), true]); if (k) seg.push([k, new THREE.Vector3(k.x, .08, k.z)]); }
   if (J.head) seg.push([J.head, J.head.clone().add(new THREE.Vector3(0, .12, 0))]);
-  const F = idx.length / 3, nf = new Float32Array(F * 3), out = new Float32Array(F), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Vector3(), best = new THREE.Vector3();
+  const F = idx.length / 3, nf = new Float32Array(F * 3), out = new Float32Array(F), hair = new Uint8Array(F), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Vector3(), best = new THREE.Vector3();
   const edges = new Map();
   for (let f = 0; f < F; f++) {
     const i0 = idx[f * 3], i1 = idx[f * 3 + 1], i2 = idx[f * 3 + 2];
     a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1).sub(a); c.fromBufferAttribute(pos, i2).sub(a); b.cross(c); nf[f * 3] = b.x; nf[f * 3 + 1] = b.y; nf[f * 3 + 2] = b.z;
     c.add(a).add(a).add(d.fromBufferAttribute(pos, i1)).divideScalar(3);   // centroid (c held the third corner less the first)
-    let near = Infinity; for (const [p0, p1] of seg) { d.subVectors(p1, p0); const t = Math.max(0, Math.min(1, q.subVectors(c, p0).dot(d) / d.lengthSq())); q.copy(p0).addScaledVector(d, t); const l = c.distanceToSquared(q); if (l < near) { near = l; best.subVectors(c, q); } }
+    // her arms hang against her sides: only cloth that rides an arm measures from its bones, or the side of the chest reads as facing in
+    const arm = on(i0, armBone) + on(i1, armBone) + on(i2, armBone) > 1.5; hair[f] = on(i0, headBone) + on(i1, headBone) + on(i2, headBone) > 1.5;
+    let near = Infinity; for (const [p0, p1, limb] of seg) { if (!limb === arm) continue; d.subVectors(p1, p0); const t = Math.max(0, Math.min(1, q.subVectors(c, p0).dot(d) / d.lengthSq())); q.copy(p0).addScaledVector(d, t); const l = c.distanceToSquared(q); if (l < near) { near = l; best.subVectors(c, q); } }
     out[f] = b.dot(best) / (best.length() || 1);   // area-weighted vote: this face's winding against the outward direction
     const w = [weld[i0], weld[i1], weld[i2]];
     for (let k = 0; k < 3; k++) { const u = w[k], v = w[(k + 1) % 3]; if (u === v) continue; const e = Math.min(u, v) * W + Math.max(u, v); let l = edges.get(e); if (!l) edges.set(e, l = []); l.push(f, u < v ? 1 : 0); }
@@ -100,7 +106,7 @@ function orientFaces(pos, idx, weld, W, skel) {
     if (comp[s] >= 0) continue;
     comp[s] = nc; stack.push(s); members.length = 0; let vote = 0;
     while (stack.length) { const f = stack.pop(); members.push(f); vote += flip[f] ? -out[f] : out[f]; for (let k = 0; k < adj[f].length; k += 2) { const h = adj[f][k]; if (comp[h] < 0) { comp[h] = nc; flip[h] = flip[f] ^ adj[f][k + 1]; stack.push(h); } } }
-    for (const f of members) side[f] = (flip[f] ? -1 : 1) * (vote < 0 ? -1 : 1);
+    for (const f of members) side[f] = (hair[f] ? (flip[f] ? -vote : vote) : out[f]) < 0 ? -1 : 1;
     nc++;
   }
   return side;

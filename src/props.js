@@ -878,11 +878,11 @@ export function dressCourse({ holes, height, trees, bushes = [], corridor, def, 
   // The chase lens can pass through the beam or sit directly behind an upright.
   // Fade the whole gate by distance to its footprint. Keep shadows and collision.
   const coverage = { value: 1 };
-  const dx = feet[1][0] - feet[0][0], dz = feet[1][1] - feet[0][1];
+  const [post, far] = capsules.filter(c => c.tag === 'arch').map(c => c.a), gate = post && { x: (post[0] + far[0]) / 2, z: (post[2] + far[2]) / 2, dx: far[0] - post[0], dz: far[2] - post[2] };   // the arch's two uprights; none on a course without one
   const update = (dt, view) => {
     hit.value.w = Math.min(2, hit.value.w + dt);
-    if (!view) return;
-    const x = view.x - ax, z = view.z - az;
+    if (!view || !gate) return;
+    const { dx, dz } = gate, x = view.x - gate.x, z = view.z - gate.z;
     const u = THREE.MathUtils.clamp((x*dx + z*dz) / (dx*dx + dz*dz), -.5, .5);
     coverage.value = THREE.MathUtils.smoothstep(Math.hypot(x-u*dx, z-u*dz), 5, 12);
   };
